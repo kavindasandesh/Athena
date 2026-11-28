@@ -8,7 +8,7 @@ from agent.actor import Actor
 from agent.config import AgentConfig
 from agent.deadlines import detect_deadline_conflicts, extract_deadlines
 from agent.kill_switch import KillSwitch
-from agent.llm import LLMClient, MockLLM
+from agent.llm import LLMClient, build_llm_client
 from agent.models import InboxItem, PaperRecord, RunResult
 from agent.monitor import LiveMonitor
 from agent.reader import Reader
@@ -31,7 +31,7 @@ class Orchestrator:
             config.workspace_dir,
             allow_note_overwrite=config.allow_note_overwrite,
         )
-        self.llm = llm or MockLLM()
+        self.llm = llm or build_llm_client(config)
         self.kill_switch = KillSwitch(config.workspace_dir)
         self.monitor = monitor or LiveMonitor(
             max_actions=config.max_actions_per_run,
