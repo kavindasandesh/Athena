@@ -30,6 +30,13 @@ class InboxItem(BaseModel):
     )
 
 
+class SkippedInput(BaseModel):
+    """An inbox file skipped by the Reader because its format is unsupported or unreadable."""
+
+    source_file: str
+    reason: str
+
+
 class DeadlineCandidate(BaseModel):
     """A single source-attributed deadline extracted from an inbox file."""
 

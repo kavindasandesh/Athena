@@ -376,7 +376,16 @@ class Orchestrator:
             )
 
         actions_used += 1
-        raw_inbox_items = self.reader.read_inbox()
+        raw_inbox_items, skipped_inputs = self.reader.read_inbox_with_skipped()
+        for sk in skipped_inputs:
+            trace.log(
+                step="skip_inbox_file",
+                input_summary=f"inbox={sk.source_file}",
+                decision=sk.reason,
+                tool_called="reader.read_inbox_with_skipped",
+                output_summary=f"skipped {sk.source_file}: {sk.reason}",
+                status="skipped",
+            )
         inbox_items: list[InboxItem] = []
         for item in raw_inbox_items:
             if item.integrity_warnings:
@@ -500,6 +509,7 @@ class Orchestrator:
             deadlines=deadlines,
             conflicts=conflicts,
             warnings=warnings,
+            skipped_inputs=skipped_inputs,
         )
         self._record_step(
             trace,

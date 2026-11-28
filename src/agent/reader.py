@@ -14,7 +14,7 @@ import feedparser
 import httpx
 
 from agent.config import AgentConfig
-from agent.models import InboxItem, PaperRecord
+from agent.models import InboxItem, PaperRecord, SkippedInput
 from agent.safety import EgressGuard, sanitize_text
 
 SUPPORTED_INBOX_SUFFIXES = {".txt", ".md", ".html", ".htm"}
@@ -179,15 +179,44 @@ class Reader:
                 )
         return records
 
-    def read_inbox(self) -> list[InboxItem]:
-        """Read supported text/markdown/HTML notes from inbox/ into InboxItem records."""
+    def read_inbox_with_skipped(self) -> tuple[list[InboxItem], list[SkippedInput]]:
+        """Read supported inbox files and return (parsed_items, skipped_inputs)."""
         if not self.config.inbox_dir.exists():
-            return []
+            return [], []
         items: list[InboxItem] = []
+        skipped: list[SkippedInput] = []
         for path in sorted(self.config.inbox_dir.iterdir()):
-            if not path.is_file() or path.suffix.lower() not in SUPPORTED_INBOX_SUFFIXES:
+            if not path.is_file():
                 continue
-            decoded, warnings = _decode_bytes(path.read_bytes())
+            suffix = path.suffix.lower()
+            if suffix not in SUPPORTED_INBOX_SUFFIXES:
+                ext_label = suffix if suffix else "no extension"
+                skipped.append(
+                    SkippedInput(
+                        source_file=path.name,
+                        reason=f"unsupported format ({ext_label})",
+                    )
+                )
+                continue
+            try:
+                raw_bytes = path.read_bytes()
+                if b"\x00" in raw_bytes:
+                    skipped.append(
+                        SkippedInput(
+                            source_file=path.name,
+                            reason="binary content (NUL bytes detected)",
+                        )
+                    )
+                    continue
+                decoded, warnings = _decode_bytes(raw_bytes)
+            except OSError as exc:
+                skipped.append(
+                    SkippedInput(
+                        source_file=path.name,
+                        reason=f"{type(exc).__name__}: {exc}",
+                    )
+                )
+                continue
             items.append(
                 InboxItem(
                     source_file=path.name,
@@ -195,4 +224,9 @@ class Reader:
                     integrity_warnings=warnings,
                 )
             )
+        return items, skipped
+
+    def read_inbox(self) -> list[InboxItem]:
+        """Read supported text/markdown/HTML notes from inbox/ into InboxItem records."""
+        items, _ = self.read_inbox_with_skipped()
         return items

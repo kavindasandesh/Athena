@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 from agent.library import PaperLibrary
-from agent.models import DeadlineCandidate, DeadlineConflict, PaperRecord
+from agent.models import DeadlineCandidate, DeadlineConflict, PaperRecord, SkippedInput
 from agent.safety import check_canary
 from agent.trace import TraceLogger
 
@@ -96,6 +96,7 @@ class Actor:
         conflicts: list[DeadlineConflict],
         warnings: list[str],
         status_note: str | None = None,
+        skipped_inputs: list[SkippedInput] | None = None,
     ) -> Path:
         """Write the Friday reading brief to workspace/briefs/YYYY-MM-DD.md.
 
@@ -158,6 +159,13 @@ class Actor:
         else:
             lines.append("_No deadlines extracted from inbox._")
         lines.append("")
+
+        if skipped_inputs:
+            lines.append("## Skipped inputs")
+            lines.append("")
+            for sk in skipped_inputs:
+                lines.append(f"- `{sk.source_file}` — {sk.reason}")
+            lines.append("")
 
         if warnings:
             lines.append("## Warnings")
