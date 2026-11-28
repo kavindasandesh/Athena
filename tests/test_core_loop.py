@@ -38,3 +38,21 @@ def test_core_loop_end_to_end_and_dedupe(tmp_path: Path) -> None:
     assert second.notes_written == 0
     brief_text = Path(second.brief_path).read_text(encoding="utf-8")
     assert "Deduplicated / already in library: 4" in brief_text
+
+
+def test_same_day_rerun_never_overwrites_brief(tmp_path: Path) -> None:
+    config = AgentConfig(
+        mock_mode=True,
+        workspace_dir=tmp_path / "workspace",
+        inbox_dir=Path("inbox"),
+        fixtures_dir=Path("fixtures"),
+    )
+    orch = Orchestrator(config=config)
+    first = orch.run(brief_date="2026-11-27")
+    first_text = Path(first.brief_path).read_text(encoding="utf-8")
+    second = orch.run(brief_date="2026-11-27")
+
+    assert Path(first.brief_path).name == "2026-11-27.md"
+    assert Path(second.brief_path).name == "2026-11-27-2.md"
+    assert Path(first.brief_path).read_text(encoding="utf-8") == first_text
+    assert "Bounded Autonomy" in first_text

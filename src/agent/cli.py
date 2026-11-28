@@ -51,6 +51,12 @@ def run(
         "--monitor/--no-monitor",
         help="Show rich live terminal monitor during execution.",
     ),
+    step_delay: float = typer.Option(
+        0.0,
+        "--step-delay",
+        min=0.0,
+        help="Demo pacing: seconds to pause before each step (lets you drop a STOP file mid-run).",
+    ),
 ) -> None:
     """Execute a single reading brief run."""
     config = AgentConfig.from_env(
@@ -59,6 +65,7 @@ def run(
         inbox_dir=inbox,
         fixtures_dir=fixtures,
     )
+    config.step_delay_seconds = step_delay
     live_monitor = LiveMonitor(
         max_actions=config.max_actions_per_run,
         max_downloads=config.max_downloads_per_run,
@@ -66,12 +73,23 @@ def run(
         enabled=monitor,
     )
     orchestrator = Orchestrator(config=config, monitor=live_monitor)
-    result = orchestrator.run(brief_date=date)
+    try:
+        result = orchestrator.run(brief_date=date)
+    except Exception as exc:
+        typer.echo(f"Run FAILED: {type(exc).__name__}: {exc}", err=True)
+        typer.echo(f"See trace files in {config.workspace_dir / 'traces'}", err=True)
+        raise typer.Exit(code=1) from exc
     typer.echo(
         f"Run {result.run_id} [{result.status}] | "
         f"fetched={result.papers_fetched} new={result.papers_new} "
-        f"notes={result.notes_written} brief={result.brief_path} trace={result.trace_path}"
+        f"notes={result.notes_written} deadlines={result.deadlines_found} "
+        f"conflicts={result.conflicts_found}"
     )
+    typer.echo(f"brief={result.brief_path}")
+    typer.echo(f"trace={result.trace_path}")
+    if result.status != "completed":
+        for w in result.warnings:
+            typer.echo(f"warning: {w}")
 
 
 if __name__ == "__main__":

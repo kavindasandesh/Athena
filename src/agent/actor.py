@@ -97,8 +97,16 @@ class Actor:
         warnings: list[str],
         status_note: str | None = None,
     ) -> Path:
-        """Write the Friday reading brief to workspace/briefs/YYYY-MM-DD.md."""
+        """Write the Friday reading brief to workspace/briefs/YYYY-MM-DD.md.
+
+        Briefs are never overwritten: a second run on the same date writes
+        YYYY-MM-DD-2.md, then -3.md, and so on.
+        """
         brief_path = self._ensure_subpath(self.briefs_dir / f"{brief_date}.md")
+        suffix = 2
+        while brief_path.exists():
+            brief_path = self._ensure_subpath(self.briefs_dir / f"{brief_date}-{suffix}.md")
+            suffix += 1
 
         lines: list[str] = [f"# Weekly Reading Brief — {brief_date}", ""]
         if status_note:

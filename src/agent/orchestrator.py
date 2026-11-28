@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 
 from agent.actor import Actor
@@ -53,6 +54,21 @@ class Orchestrator:
         notes_used = 0
 
         self.kill_switch.install_signal_handler()
+        trace.log(
+            step="run_start",
+            input_summary=(
+                f"mock={self.config.mock_mode}, provider={self.config.llm_provider}, "
+                f"inbox={self.config.inbox_dir}, fixtures={self.config.fixtures_dir}"
+            ),
+            decision="begin_run",
+            tool_called="orchestrator.run",
+            output_summary=(
+                f"limits: actions={self.config.max_actions_per_run}, "
+                f"downloads={self.config.max_downloads_per_run}, "
+                f"notes={self.config.max_notes_per_run}, "
+                f"overwrite={self.config.allow_note_overwrite}"
+            ),
+        )
         try:
             with self.monitor:
                 return self._execute_steps(
@@ -64,6 +80,18 @@ class Orchestrator:
                     downloads_used=downloads_used,
                     notes_used=notes_used,
                 )
+        except Exception as exc:
+            # Every run leaves a trace, including runs aborted by a guardrail or a crash.
+            trace.log(
+                step="run_failed",
+                input_summary="exception raised during run",
+                decision="abort_run",
+                tool_called="orchestrator.run",
+                output_summary=f"{type(exc).__name__}: {exc}",
+                status="failed",
+                warnings=warnings,
+            )
+            raise
         finally:
             self.kill_switch.restore_signal_handler()
 
@@ -114,6 +142,8 @@ class Orchestrator:
         actions_used: int = 0,
         downloads_used: int = 0,
     ) -> RunResult | None:
+        if self.config.step_delay_seconds > 0:
+            time.sleep(self.config.step_delay_seconds)
         triggered, reason = self.kill_switch.is_triggered()
         if not triggered:
             return None
@@ -124,8 +154,9 @@ class Orchestrator:
             decision="cancel_pending_step_and_exit",
             tool_called="kill_switch.is_triggered",
             output_summary=f"stopped by kill switch ({reason})",
-            actions_used=actions_used,
-            downloads_used=downloads_used,
+            # Keep the monitor's last known counters so the stop screen shows real usage.
+            actions_used=actions_used or self.monitor.actions_used,
+            downloads_used=downloads_used or self.monitor.downloads_used,
             notes_used=notes_written,
             status="stopped",
             warnings=warnings,

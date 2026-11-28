@@ -26,17 +26,30 @@ uv run agent run --mock
 
 The `.env` step is optional in mock mode: the defaults already use `LLM_PROVIDER=mock`.
 
-Outputs are written inside `workspace/`:
-- `workspace/briefs/YYYY-MM-DD.md` — Friday reading brief with new papers, upcoming deadlines, and flagged conflicts
+Outputs are written inside `workspace/` (gitignored; it is the agent's sandbox):
+- `workspace/briefs/YYYY-MM-DD.md` — Friday reading brief with new papers, upcoming deadlines, and flagged conflicts. Briefs are never overwritten: a second run on the same day writes `YYYY-MM-DD-2.md`.
 - `workspace/notes/*.md` — individual paper notes
 - `workspace/library.db` — SQLite deduplication database
 - `workspace/traces/run-<timestamp>.jsonl` — full step-by-step audit trail
+
+Run a second time and every paper is skipped as already in the library.
+
+Real run logs from a full demo (normal run, dedupe rerun, kill-switch run) are committed in [`traces/`](traces/).
 
 Run tests and linter:
 ```bash
 uv run pytest
 uv run ruff check .
 ```
+
+## Full Demo (one command)
+
+```bash
+powershell -ExecutionPolicy Bypass -File demo/run_demo.ps1   # Windows
+bash demo/run_demo.sh                                        # macOS / Linux / Git Bash
+```
+
+It runs: (1) a full mock run, (2) a rerun showing SQLite dedupe, (3) a slowed-down run (`--step-delay 1`) where a STOP file appears mid-run and the kill switch cancels the pending step. It then copies the traces, briefs and notes into `traces/demo-<timestamp>/`.
 
 ## Live Mode (Optional, Gemini Free Tier)
 
@@ -46,15 +59,16 @@ uv run ruff check .
    uv run agent run --live
    ```
 
-## Kill Switch Demo
+## Kill Switch
 
-Create `workspace/STOP` (or press `Ctrl+C`) at any time before or during a run:
+Create `workspace/STOP` or press `Ctrl+C` before or during a run. The orchestrator checks the kill switch before every step (and before every note), cancels the pending step instead of finishing it, logs `"stopped by kill switch"` to the JSONL trace, and exits cleanly. Delete `workspace/STOP` to allow runs again.
+
+To watch it happen by hand, slow the run down and create the file from a second terminal:
 ```bash
-# PowerShell
-New-Item -ItemType File -Path workspace\STOP -Force
-uv run agent run --mock
+uv run agent run --mock --step-delay 2
+# second terminal (PowerShell):  New-Item -ItemType File -Path workspace\STOP -Force
+# second terminal (bash):        touch workspace/STOP
 ```
-The orchestrator checks the kill switch before every step, cancels pending work, logs `"stopped by kill switch"` to the JSONL trace, and exits cleanly. Remove `workspace/STOP` to resume normal runs.
 
 ## Honest Limits
 

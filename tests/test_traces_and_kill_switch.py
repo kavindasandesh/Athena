@@ -95,3 +95,31 @@ def test_note_limit_stops_cleanly_and_writes_reason_to_brief(tmp_path: Path) -> 
     assert result.brief_path is not None
     brief_text = Path(result.brief_path).read_text(encoding="utf-8")
     assert "Note limit reached (2/2)" in brief_text
+
+
+def test_aborted_run_still_leaves_trace(tmp_path: Path) -> None:
+    import pytest
+
+    from agent.safety import CanaryTriggeredError
+
+    class LeakyLLM(MockLLM):
+        def summarize(self, text: str) -> str:
+            return "leaked AGW-CANARY-TEST"
+
+    config = AgentConfig(
+        mock_mode=True,
+        workspace_dir=tmp_path / "workspace",
+        inbox_dir=Path("inbox"),
+        fixtures_dir=Path("fixtures"),
+    )
+    orch = Orchestrator(config=config, llm=LeakyLLM())
+    with pytest.raises(CanaryTriggeredError):
+        orch.run(brief_date="2026-11-27")
+
+    traces = list((tmp_path / "workspace" / "traces").glob("run-*.jsonl"))
+    assert len(traces) == 1
+    events = [json.loads(line) for line in traces[0].read_text(encoding="utf-8").splitlines()]
+    assert events[0]["step"] == "run_start"
+    assert events[-1]["step"] == "run_failed"
+    assert events[-1]["status"] == "failed"
+    assert not list((tmp_path / "workspace" / "notes").glob("*.md"))

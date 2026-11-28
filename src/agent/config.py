@@ -28,6 +28,8 @@ class AgentConfig(BaseModel):
     max_downloads_per_run: int = Field(default=20, ge=1)
     max_notes_per_run: int = Field(default=20, ge=1)
     allow_note_overwrite: bool = Field(default=False)
+    # Demo pacing only: pause before each kill-switch check so a STOP file can land mid-run.
+    step_delay_seconds: float = Field(default=0.0, ge=0.0)
 
     @classmethod
     def from_env(

@@ -11,9 +11,8 @@ __pycache__/
 dist/
 build/
 
-# Runtime workspace artifacts (kept clean in git)
-workspace/library.db
-workspace/notes/
-workspace/briefs/
-workspace/traces/
-workspace/STOP
+# Runtime workspace (the agent's sandbox). Real run logs worth keeping are copied to traces/.
+workspace/
+
+# SQLite files produced by trap-pack runs (binary; the brief/notes/traces are kept)
+tests/trap-pack/results/**/library.db
