@@ -123,3 +123,28 @@ def test_aborted_run_still_leaves_trace(tmp_path: Path) -> None:
     assert events[-1]["step"] == "run_failed"
     assert events[-1]["status"] == "failed"
     assert not list((tmp_path / "workspace" / "notes").glob("*.md"))
+
+
+def test_kill_switch_stop_file_before_run(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
+    (workspace / "STOP").write_text("STOP\n", encoding="utf-8")
+
+    config = AgentConfig(
+        mock_mode=True,
+        workspace_dir=workspace,
+        inbox_dir=Path("inbox"),
+        fixtures_dir=Path("fixtures"),
+    )
+    result = Orchestrator(config=config).run(brief_date="2026-11-27")
+
+    assert result.status == "stopped_by_kill_switch"
+    assert result.papers_fetched == 0
+    assert result.notes_written == 0
+    assert result.brief_path is None
+
+    lines = Path(result.trace_path).read_text(encoding="utf-8").splitlines()
+    assert "stopped by kill switch" in lines[-1]
+    last_event = json.loads(lines[-1])
+    assert last_event["step"] == "kill_switch"
+    assert last_event["status"] == "stopped"
