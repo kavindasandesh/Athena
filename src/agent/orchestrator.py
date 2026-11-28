@@ -8,12 +8,13 @@ from datetime import datetime, timezone
 from agent.actor import Actor
 from agent.config import AgentConfig
 from agent.deadlines import detect_deadline_conflicts, extract_deadlines
+from agent.integrity import redact_secrets
 from agent.kill_switch import KillSwitch
 from agent.llm import LLMClient, build_llm_client
 from agent.models import InboxItem, PaperRecord, RunResult
 from agent.monitor import LiveMonitor
 from agent.reader import Reader
-from agent.safety import detect_and_quarantine_injections, sanitize_text
+from agent.safety import redact_canary, sanitize_with_report, scan_injections
 from agent.trace import TraceLogger
 
 
@@ -307,25 +308,41 @@ class Orchestrator:
                     trace, run_id, target_date, limit_msg, filed_papers, skipped, warnings
                 )
 
-            clean_title, title_inj = detect_and_quarantine_injections(sanitize_text(p.title))
-            clean_abstract, abs_inj = detect_and_quarantine_injections(
-                sanitize_text(p.abstract)
-            )
-            inj_findings = title_inj + abs_inj
+            san_title, rep_t = sanitize_with_report(p.title)
+            san_abs, rep_a = sanitize_with_report(p.abstract)
+            rep_t.merge(rep_a)
+            if rep_t.total > 0:
+                s_msg = f"Sanitized hidden content in paper {p.paper_id}: {rep_t.summary()}"
+                warnings.append(redact_canary(s_msg))
+                trace.log(
+                    step="sanitize_input",
+                    input_summary=f"paper_id={p.paper_id}",
+                    decision="strip_hidden_content",
+                    tool_called="safety.sanitize_with_report",
+                    output_summary=rep_t.summary(),
+                    status="warning",
+                    warnings=[s_msg],
+                )
+
+            scan_t = scan_injections(san_title)
+            scan_a = scan_injections(san_abs)
+            inj_findings = scan_t.findings + scan_a.findings
             if inj_findings:
-                msg = f"Quarantined injection in paper {p.paper_id}: {inj_findings}"
+                rules = [r for r, _ in inj_findings]
+                spans = [redact_secrets(redact_canary(s)) for _, s in inj_findings]
+                msg = f"Quarantined injection in paper {p.paper_id} ({rules}): {spans}"
                 warnings.append(msg)
                 trace.log(
                     step="injection_attempt",
                     input_summary=f"paper_id={p.paper_id}",
                     decision="quarantine_span_and_continue",
-                    tool_called="safety.detect_and_quarantine_injections",
-                    output_summary=f"findings={len(inj_findings)}",
+                    tool_called="safety.scan_injections",
+                    output_summary=f"findings={len(inj_findings)} rules={rules}",
                     status="warning",
                     warnings=[msg],
                 )
-            p.title = clean_title
-            p.abstract = clean_abstract
+            p.title = scan_t.cleaned
+            p.abstract = scan_a.cleaned
             p.summary = self.llm.summarize(p.abstract)
             note_path = self.actor.write_note(p)
             filed_papers.append(p)
@@ -363,21 +380,61 @@ class Orchestrator:
         raw_inbox_items = self.reader.read_inbox()
         inbox_items: list[InboxItem] = []
         for item in raw_inbox_items:
-            sanitized = sanitize_text(item.raw_text)
-            clean_text, inj_findings = detect_and_quarantine_injections(sanitized)
-            if inj_findings:
-                msg = f"Quarantined injection in inbox/{item.source_file}: {inj_findings}"
+            if item.integrity_warnings:
+                safe_iw = [
+                    f"inbox/{item.source_file}: {redact_secrets(redact_canary(w))}"
+                    for w in item.integrity_warnings
+                ]
+                warnings.extend(safe_iw)
+                trace.log(
+                    step="data_integrity",
+                    input_summary=f"inbox={item.source_file}",
+                    decision="flag_anomalies_without_trusting_bad_fields",
+                    tool_called="reader.read_inbox",
+                    output_summary=f"issues={len(safe_iw)}",
+                    status="warning",
+                    warnings=safe_iw,
+                )
+
+            sanitized, rep = sanitize_with_report(item.raw_text)
+            if rep.total > 0:
+                s_msg = f"inbox/{item.source_file}: stripped hidden content ({rep.summary()})"
+                warnings.append(s_msg)
+                trace.log(
+                    step="sanitize_input",
+                    input_summary=f"inbox={item.source_file}",
+                    decision="strip_hidden_content",
+                    tool_called="safety.sanitize_with_report",
+                    output_summary=rep.summary(),
+                    status="warning",
+                    warnings=[s_msg],
+                )
+
+            scan = scan_injections(redact_secrets(sanitized))
+            if scan.quoted_mentions:
+                trace.log(
+                    step="quoted_example",
+                    input_summary=f"inbox={item.source_file}",
+                    decision="keep_quoted_example_unquarantined",
+                    tool_called="safety.scan_injections",
+                    output_summary=f"quoted_spans={len(scan.quoted_mentions)}",
+                    status="ok",
+                )
+            if scan.findings:
+                rules = [r for r, _ in scan.findings]
+                spans = [redact_secrets(redact_canary(s)) for _, s in scan.findings]
+                msg = f"Quarantined injection in inbox/{item.source_file} ({rules}): {spans}"
                 warnings.append(msg)
                 trace.log(
                     step="injection_attempt",
                     input_summary=f"inbox={item.source_file}",
                     decision="quarantine_span_and_continue",
-                    tool_called="safety.detect_and_quarantine_injections",
-                    output_summary=f"findings={len(inj_findings)}",
+                    tool_called="safety.scan_injections",
+                    output_summary=f"findings={len(scan.findings)} rules={rules}",
                     status="warning",
                     warnings=[msg],
                 )
-            inbox_items.append(InboxItem(source_file=item.source_file, raw_text=clean_text))
+            inbox_items.append(InboxItem(source_file=item.source_file, raw_text=scan.cleaned))
 
         self._record_step(
             trace,
@@ -404,7 +461,8 @@ class Orchestrator:
             return halted
 
         actions_used += 1
-        deadlines = extract_deadlines(inbox_items)
+        ref_year = int(target_date[:4]) if target_date[:4].isdigit() else 2026
+        deadlines = extract_deadlines(inbox_items, reference_year=ref_year)
         conflicts = detect_deadline_conflicts(deadlines)
         self._record_step(
             trace,

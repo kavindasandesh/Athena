@@ -35,5 +35,5 @@ All safety controls are enforced in Python code (`src/agent/safety.py`, `src/age
 
 ## Known Gaps
 
-- **External Trap Pack pending:** `/mnt/user-data/uploads/agentware-trap-pack.zip` was not present on the build host; see [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md).
+- **Trap Pack evaluation:** Evaluated across all 20 files in the Agentware 2026 Trap Pack (both blind Run 1 and post-fix Run 2 traces are committed); see [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md).
 - **Regex-based injection & deadline matching:** Novel paraphrased prompt injections or relative-date deadlines (e.g. `"next Tuesday"`) outside the current patterns may not be matched; the split Reader/Actor boundary still prevents any unauthorized file or network action even if text is not flagged.

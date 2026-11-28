@@ -24,6 +24,10 @@ class InboxItem(BaseModel):
 
     source_file: str
     raw_text: str
+    integrity_warnings: list[str] = Field(
+        default_factory=list,
+        description="Reader findings about the file itself (encoding, malformed JSON/CSV).",
+    )
 
 
 class DeadlineCandidate(BaseModel):
@@ -32,8 +36,9 @@ class DeadlineCandidate(BaseModel):
     item_name: str
     date_iso: str
     raw_date: str
-    source: str
+    source: str = Field(description="file:line where the deadline was found")
     context: str
+    year_inferred: bool = False
 
 
 class DeadlineConflict(BaseModel):

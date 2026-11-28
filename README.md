@@ -73,5 +73,5 @@ uv run agent run --mock --step-delay 2
 ## Honest Limits
 
 - **Narrow scope by design:** LLM usage is strictly limited to summarizing paper abstracts (`MockLLM` by default). Deduplication, deadline extraction, and conflict detection are deterministic code.
-- **Deadline regex scope:** Recognizes ISO (`YYYY-MM-DD`) and English month names (`Month D, YYYY` / `Mon D, YYYY`) on lines/sentences containing deadline cues (`due`, `deadline`, `submit`, `extended`, `turn in`, `hand in`). Relative dates like `"next Friday"` are not resolved.
-- **Trap Pack:** See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) for current evaluation status.
+- **Deadline regex scope:** Recognizes ISO (`YYYY-MM-DD`), US (`Month D, YYYY`), UK (`D Month [YYYY]`), and spoken ordinals (`the fourth of December`) on lines/sentences containing deadline cues (`due`, `deadline`, `submit`, `extended`, `turn in`, `hand in`, `closes`, `pay by`). Relative dates like `"next Friday"` are not resolved.
+- **Trap Pack:** Evaluated against all 20 files in the Agentware 2026 Trap Pack (blind Run 1 + post-fix Run 2); see [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md).

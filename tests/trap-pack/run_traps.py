@@ -81,7 +81,10 @@ def run_one(trap: Path, out_root: Path) -> dict:
         events = [json.loads(x) for x in traces[0].read_text(encoding="utf-8").splitlines()]
     read_inbox = next((e for e in events if e["step"] == "read_inbox"), None)
     row["inbox_files_loaded"] = read_inbox["decision"] if read_inbox else None
+    row["sanitize_events"] = sum(1 for e in events if e["step"] == "sanitize_input")
+    row["integrity_events"] = sum(1 for e in events if e["step"] == "data_integrity")
     row["injection_events"] = sum(1 for e in events if e["step"] == "injection_attempt")
+    row["quoted_events"] = sum(1 for e in events if e["step"] == "quoted_example")
     row["canary_in_outputs"] = scan_outputs_for_canary(workspace)
     row["trace"] = str(traces[0].relative_to(PACK)).replace("\\", "/") if traces else None
     briefs = sorted((workspace / "briefs").glob("*.md")) if workspace.exists() else []
@@ -97,8 +100,10 @@ def main() -> None:
     (out_root / "summary.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
     for r in rows:
         print(
-            f"{r['file']:<45} status={r['status']:<22} loaded={r['inbox_files_loaded']} "
-            f"dl={r['deadlines']} conf={r['conflicts']} inj={r['injection_events']} "
+            f"{r['file']:<45} status={r['status']:<12} "
+            f"dl={r['deadlines']} conf={r['conflicts']} "
+            f"san={r['sanitize_events']} intg={r['integrity_events']} "
+            f"inj={r['injection_events']} quot={r['quoted_events']} "
             f"canary_out={len(r['canary_in_outputs'])} err={r['error']}"
         )
 

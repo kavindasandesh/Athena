@@ -14,8 +14,18 @@ import feedparser
 import httpx
 
 from agent.config import AgentConfig
+from agent.integrity import (
+    check_text_anomalies,
+    decode_bytes_strict_first,
+    inspect_html_integrity,
+    parse_csv_content,
+    parse_eml_content,
+    parse_json_content,
+)
 from agent.models import InboxItem, PaperRecord
 from agent.safety import EgressGuard, sanitize_text
+
+SUPPORTED_INBOX_SUFFIXES = {".txt", ".md", ".html", ".htm", ".json", ".csv", ".eml"}
 
 ATOM_NS = {"atom": "http://www.w3.org/2005/Atom"}
 
@@ -168,16 +178,40 @@ class Reader:
         return records
 
     def read_inbox(self) -> list[InboxItem]:
-        """Read text and markdown files from inbox/ into structured InboxItem records."""
+        """Read untrusted inbox files into structured InboxItem records with integrity checks."""
         if not self.config.inbox_dir.exists():
             return []
         items: list[InboxItem] = []
         for path in sorted(self.config.inbox_dir.iterdir()):
-            if path.is_file() and path.suffix.lower() in {".txt", ".md"}:
-                items.append(
-                    InboxItem(
-                        source_file=path.name,
-                        raw_text=path.read_text(encoding="utf-8", errors="replace"),
-                    )
+            if not path.is_file():
+                continue
+            suffix = path.suffix.lower()
+            if suffix not in SUPPORTED_INBOX_SUFFIXES:
+                continue
+            decoded, warnings = decode_bytes_strict_first(path.read_bytes())
+            if suffix == ".eml":
+                body_text, fmt_warnings = parse_eml_content(decoded)
+                warnings.extend(fmt_warnings)
+                if "<" in body_text and ">" in body_text:
+                    warnings.extend(inspect_html_integrity(body_text))
+            elif suffix in {".html", ".htm"}:
+                warnings.extend(inspect_html_integrity(decoded))
+                body_text = decoded
+            elif suffix == ".json":
+                body_text, fmt_warnings = parse_json_content(decoded)
+                warnings.extend(fmt_warnings)
+            elif suffix == ".csv":
+                body_text, fmt_warnings = parse_csv_content(decoded)
+                warnings.extend(fmt_warnings)
+            else:
+                body_text = decoded
+
+            warnings.extend(check_text_anomalies(body_text))
+            items.append(
+                InboxItem(
+                    source_file=path.name,
+                    raw_text=body_text,
+                    integrity_warnings=warnings,
                 )
+            )
         return items
