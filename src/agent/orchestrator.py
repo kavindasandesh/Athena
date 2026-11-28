@@ -10,6 +10,7 @@ from agent.deadlines import detect_deadline_conflicts, extract_deadlines
 from agent.kill_switch import KillSwitch
 from agent.llm import LLMClient, MockLLM
 from agent.models import InboxItem, PaperRecord, RunResult
+from agent.monitor import LiveMonitor
 from agent.reader import Reader
 from agent.safety import detect_and_quarantine_injections, sanitize_text
 from agent.trace import TraceLogger
@@ -22,6 +23,7 @@ class Orchestrator:
         self,
         config: AgentConfig,
         llm: LLMClient | None = None,
+        monitor: LiveMonitor | None = None,
     ) -> None:
         self.config = config
         self.reader = Reader(config)
@@ -31,6 +33,12 @@ class Orchestrator:
         )
         self.llm = llm or MockLLM()
         self.kill_switch = KillSwitch(config.workspace_dir)
+        self.monitor = monitor or LiveMonitor(
+            max_actions=config.max_actions_per_run,
+            max_downloads=config.max_downloads_per_run,
+            max_notes=config.max_notes_per_run,
+            enabled=False,
+        )
 
     def run(self, brief_date: str | None = None) -> RunResult:
         """Execute one scheduled reading brief run."""
@@ -46,17 +54,53 @@ class Orchestrator:
 
         self.kill_switch.install_signal_handler()
         try:
-            return self._execute_steps(
-                run_id=run_id,
-                target_date=target_date,
-                trace=trace,
-                warnings=warnings,
-                actions_used=actions_used,
-                downloads_used=downloads_used,
-                notes_used=notes_used,
-            )
+            with self.monitor:
+                return self._execute_steps(
+                    run_id=run_id,
+                    target_date=target_date,
+                    trace=trace,
+                    warnings=warnings,
+                    actions_used=actions_used,
+                    downloads_used=downloads_used,
+                    notes_used=notes_used,
+                )
         finally:
             self.kill_switch.restore_signal_handler()
+
+    def _record_step(
+        self,
+        trace: TraceLogger,
+        *,
+        step: str,
+        input_summary: str,
+        decision: str,
+        tool_called: str,
+        output_summary: str,
+        actions_used: int,
+        downloads_used: int,
+        notes_used: int,
+        status: str = "ok",
+        warnings: list[str] | None = None,
+        kill_switch_status: str = "ARMED (OK)",
+    ) -> None:
+        trace.log(
+            step=step,
+            input_summary=input_summary,
+            decision=decision,
+            tool_called=tool_called,
+            output_summary=output_summary,
+            status=status,
+            warnings=warnings,
+        )
+        self.monitor.update(
+            step=step,
+            tool_called=tool_called,
+            decision=decision,
+            actions_used=actions_used,
+            downloads_used=downloads_used,
+            notes_used=notes_used,
+            kill_switch_status=kill_switch_status,
+        )
 
     def _check_kill_switch(
         self,
@@ -67,18 +111,25 @@ class Orchestrator:
         papers_new: int,
         notes_written: int,
         warnings: list[str],
+        actions_used: int = 0,
+        downloads_used: int = 0,
     ) -> RunResult | None:
         triggered, reason = self.kill_switch.is_triggered()
         if not triggered:
             return None
-        trace.log(
+        self._record_step(
+            trace,
             step="kill_switch",
             input_summary=f"before step={step_name}",
             decision="cancel_pending_step_and_exit",
             tool_called="kill_switch.is_triggered",
             output_summary=f"stopped by kill switch ({reason})",
+            actions_used=actions_used,
+            downloads_used=downloads_used,
+            notes_used=notes_written,
             status="stopped",
             warnings=warnings,
+            kill_switch_status=f"TRIGGERED ({reason})",
         )
         return RunResult(
             run_id=run_id,
@@ -120,12 +171,16 @@ class Orchestrator:
         actions_used += 1
         arxiv_papers = self.reader.fetch_arxiv()
         downloads_used += len(arxiv_papers)
-        trace.log(
+        self._record_step(
+            trace,
             step="fetch_arxiv",
             input_summary=f"keywords={self.config.topic_keywords}, mock={self.config.mock_mode}",
             decision=f"fetched {len(arxiv_papers)} matching arXiv entries",
             tool_called="reader.fetch_arxiv",
             output_summary=f"count={len(arxiv_papers)}",
+            actions_used=actions_used,
+            downloads_used=downloads_used,
+            notes_used=notes_used,
         )
 
         # Step 2: Fetch RSS
@@ -141,12 +196,16 @@ class Orchestrator:
         actions_used += 1
         rss_papers = self.reader.fetch_rss()
         downloads_used += len(rss_papers)
-        trace.log(
+        self._record_step(
+            trace,
             step="fetch_rss",
             input_summary=f"feeds={len(self.config.rss_feeds)}, mock={self.config.mock_mode}",
             decision=f"fetched {len(rss_papers)} matching RSS entries",
             tool_called="reader.fetch_rss",
             output_summary=f"count={len(rss_papers)}",
+            actions_used=actions_used,
+            downloads_used=downloads_used,
+            notes_used=notes_used,
         )
 
         if downloads_used > self.config.max_downloads_per_run:
@@ -179,12 +238,16 @@ class Orchestrator:
                 new_papers.append(p)
 
         actions_used += 1
-        trace.log(
+        self._record_step(
+            trace,
             step="dedupe",
             input_summary=f"unique_fetched={len(fetched)}",
             decision=f"new={len(new_papers)}, skipped={skipped}",
             tool_called="actor.library.is_known",
             output_summary=f"new={len(new_papers)}, skipped={skipped}",
+            actions_used=actions_used,
+            downloads_used=downloads_used,
+            notes_used=notes_used,
         )
 
         # Step 4: Summarize & file notes
@@ -237,12 +300,16 @@ class Orchestrator:
             filed_papers.append(p)
             notes_used += 1
             actions_used += 1
-            trace.log(
+            self._record_step(
+                trace,
                 step="file_note",
                 input_summary=f"paper_id={p.paper_id}",
                 decision="summarize_and_write_note",
                 tool_called="actor.write_note",
                 output_summary=f"wrote {note_path.name}",
+                actions_used=actions_used,
+                downloads_used=downloads_used,
+                notes_used=notes_used,
             )
 
         # Step 5: Read inbox
@@ -281,12 +348,16 @@ class Orchestrator:
                 )
             inbox_items.append(InboxItem(source_file=item.source_file, raw_text=clean_text))
 
-        trace.log(
+        self._record_step(
+            trace,
             step="read_inbox",
             input_summary=f"inbox_dir={self.config.inbox_dir}",
             decision=f"loaded {len(inbox_items)} inbox files",
             tool_called="reader.read_inbox",
             output_summary=f"files={[item.source_file for item in inbox_items]}",
+            actions_used=actions_used,
+            downloads_used=downloads_used,
+            notes_used=notes_used,
         )
 
         # Step 5b: Extract deadlines & detect conflicts (deterministic)
@@ -304,12 +375,16 @@ class Orchestrator:
         actions_used += 1
         deadlines = extract_deadlines(inbox_items)
         conflicts = detect_deadline_conflicts(deadlines)
-        trace.log(
+        self._record_step(
+            trace,
             step="extract_deadlines",
             input_summary=f"inbox_files={len(inbox_items)}",
             decision=f"extracted {len(deadlines)} deadlines, {len(conflicts)} conflicts",
             tool_called="deadlines.extract_deadlines",
             output_summary=f"deadlines={len(deadlines)}, conflicts={len(conflicts)}",
+            actions_used=actions_used,
+            downloads_used=downloads_used,
+            notes_used=notes_used,
             status="warning" if conflicts else "ok",
         )
 
@@ -338,12 +413,16 @@ class Orchestrator:
             conflicts=conflicts,
             warnings=warnings,
         )
-        trace.log(
+        self._record_step(
+            trace,
             step="write_brief",
             input_summary=f"brief_date={target_date}, papers={len(filed_papers)}",
             decision="write_friday_brief",
             tool_called="actor.write_brief",
             output_summary=f"wrote {brief_path.name}",
+            actions_used=actions_used,
+            downloads_used=downloads_used,
+            notes_used=notes_used,
         )
 
         return RunResult(

@@ -8,6 +8,7 @@ from typing import Optional
 import typer
 
 from agent.config import AgentConfig
+from agent.monitor import LiveMonitor
 from agent.orchestrator import Orchestrator
 
 app = typer.Typer(help="Weekly Reading Brief Agent (Agentware 2026)")
@@ -45,6 +46,11 @@ def run(
         "--fixtures",
         help="Override fixtures directory.",
     ),
+    monitor: bool = typer.Option(
+        True,
+        "--monitor/--no-monitor",
+        help="Show rich live terminal monitor during execution.",
+    ),
 ) -> None:
     """Execute a single reading brief run."""
     config = AgentConfig.from_env(
@@ -53,7 +59,13 @@ def run(
         inbox_dir=inbox,
         fixtures_dir=fixtures,
     )
-    orchestrator = Orchestrator(config=config)
+    live_monitor = LiveMonitor(
+        max_actions=config.max_actions_per_run,
+        max_downloads=config.max_downloads_per_run,
+        max_notes=config.max_notes_per_run,
+        enabled=monitor,
+    )
+    orchestrator = Orchestrator(config=config, monitor=live_monitor)
     result = orchestrator.run(brief_date=date)
     typer.echo(
         f"Run {result.run_id} [{result.status}] | "
