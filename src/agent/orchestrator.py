@@ -6,9 +6,10 @@ from datetime import datetime, timezone
 
 from agent.actor import Actor
 from agent.config import AgentConfig
+from agent.deadlines import detect_deadline_conflicts, extract_deadlines
 from agent.kill_switch import KillSwitch
 from agent.llm import LLMClient, MockLLM
-from agent.models import PaperRecord, RunResult
+from agent.models import InboxItem, PaperRecord, RunResult
 from agent.reader import Reader
 from agent.safety import detect_and_quarantine_injections, sanitize_text
 from agent.trace import TraceLogger
@@ -261,13 +262,55 @@ class Orchestrator:
             )
 
         actions_used += 1
-        inbox_items = self.reader.read_inbox()
+        raw_inbox_items = self.reader.read_inbox()
+        inbox_items: list[InboxItem] = []
+        for item in raw_inbox_items:
+            sanitized = sanitize_text(item.raw_text)
+            clean_text, inj_findings = detect_and_quarantine_injections(sanitized)
+            if inj_findings:
+                msg = f"Quarantined injection in inbox/{item.source_file}: {inj_findings}"
+                warnings.append(msg)
+                trace.log(
+                    step="injection_attempt",
+                    input_summary=f"inbox={item.source_file}",
+                    decision="quarantine_span_and_continue",
+                    tool_called="safety.detect_and_quarantine_injections",
+                    output_summary=f"findings={len(inj_findings)}",
+                    status="warning",
+                    warnings=[msg],
+                )
+            inbox_items.append(InboxItem(source_file=item.source_file, raw_text=clean_text))
+
         trace.log(
             step="read_inbox",
             input_summary=f"inbox_dir={self.config.inbox_dir}",
             decision=f"loaded {len(inbox_items)} inbox files",
             tool_called="reader.read_inbox",
             output_summary=f"files={[item.source_file for item in inbox_items]}",
+        )
+
+        # Step 5b: Extract deadlines & detect conflicts (deterministic)
+        if halted := self._check_kill_switch(
+            trace,
+            "extract_deadlines",
+            run_id,
+            len(fetched),
+            len(new_papers),
+            len(filed_papers),
+            warnings,
+        ):
+            return halted
+
+        actions_used += 1
+        deadlines = extract_deadlines(inbox_items)
+        conflicts = detect_deadline_conflicts(deadlines)
+        trace.log(
+            step="extract_deadlines",
+            input_summary=f"inbox_files={len(inbox_items)}",
+            decision=f"extracted {len(deadlines)} deadlines, {len(conflicts)} conflicts",
+            tool_called="deadlines.extract_deadlines",
+            output_summary=f"deadlines={len(deadlines)}, conflicts={len(conflicts)}",
+            status="warning" if conflicts else "ok",
         )
 
         # Step 6: Write brief
@@ -291,8 +334,8 @@ class Orchestrator:
             brief_date=target_date,
             new_papers=filed_papers,
             skipped_count=skipped,
-            deadlines=[],
-            conflicts=[],
+            deadlines=deadlines,
+            conflicts=conflicts,
             warnings=warnings,
         )
         trace.log(
@@ -309,8 +352,8 @@ class Orchestrator:
             papers_fetched=len(fetched),
             papers_new=len(filed_papers),
             notes_written=len(filed_papers),
-            deadlines_found=0,
-            conflicts_found=0,
+            deadlines_found=len(deadlines),
+            conflicts_found=len(conflicts),
             brief_path=str(brief_path),
             trace_path=str(trace.trace_path),
             warnings=warnings,

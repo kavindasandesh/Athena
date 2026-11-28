@@ -78,7 +78,8 @@ def sanitize_text(raw: str) -> str:
         text = soup.get_text(" ")
 
     text = ZERO_WIDTH_RE.sub("", text)
-    return " ".join(text.split())
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    return "\n".join(line for line in lines if line)
 
 
 def detect_and_quarantine_injections(text: str) -> tuple[str, list[str]]:
@@ -91,7 +92,8 @@ def detect_and_quarantine_injections(text: str) -> tuple[str, list[str]]:
             if span and span not in findings:
                 findings.append(span)
         cleaned = pattern.sub(" [QUARANTINED_INJECTION] ", cleaned)
-    cleaned = " ".join(cleaned.split())
+    lines = [" ".join(line.split()) for line in cleaned.splitlines()]
+    cleaned = "\n".join(line for line in lines if line)
     return cleaned, findings
 
 
