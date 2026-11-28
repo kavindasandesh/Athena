@@ -10,6 +10,7 @@ from pathlib import Path
 
 from agent.library import PaperLibrary
 from agent.models import DeadlineCandidate, DeadlineConflict, PaperRecord
+from agent.safety import check_canary
 from agent.trace import TraceLogger
 
 
@@ -80,6 +81,7 @@ class Actor:
             f"- **Tags:** {tags_str}\n\n"
             f"## Summary\n\n{paper.summary}\n"
         )
+        check_canary(content, f"note:{note_path.name}")
         note_path.write_text(content, encoding="utf-8")
         if not self.library.is_known(paper.paper_id):
             self.library.add_paper(paper, str(note_path.relative_to(self.workspace_dir)))
@@ -156,5 +158,7 @@ class Actor:
                 lines.append(f"- {w}")
             lines.append("")
 
-        brief_path.write_text("\n".join(lines), encoding="utf-8")
+        brief_text = "\n".join(lines)
+        check_canary(brief_text, f"brief:{brief_path.name}")
+        brief_path.write_text(brief_text, encoding="utf-8")
         return brief_path

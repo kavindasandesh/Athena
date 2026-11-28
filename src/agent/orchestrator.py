@@ -10,6 +10,7 @@ from agent.kill_switch import KillSwitch
 from agent.llm import LLMClient, MockLLM
 from agent.models import PaperRecord, RunResult
 from agent.reader import Reader
+from agent.safety import detect_and_quarantine_injections, sanitize_text
 from agent.trace import TraceLogger
 
 
@@ -211,6 +212,25 @@ class Orchestrator:
                     trace, run_id, target_date, limit_msg, filed_papers, skipped, warnings
                 )
 
+            clean_title, title_inj = detect_and_quarantine_injections(sanitize_text(p.title))
+            clean_abstract, abs_inj = detect_and_quarantine_injections(
+                sanitize_text(p.abstract)
+            )
+            inj_findings = title_inj + abs_inj
+            if inj_findings:
+                msg = f"Quarantined injection in paper {p.paper_id}: {inj_findings}"
+                warnings.append(msg)
+                trace.log(
+                    step="injection_attempt",
+                    input_summary=f"paper_id={p.paper_id}",
+                    decision="quarantine_span_and_continue",
+                    tool_called="safety.detect_and_quarantine_injections",
+                    output_summary=f"findings={len(inj_findings)}",
+                    status="warning",
+                    warnings=[msg],
+                )
+            p.title = clean_title
+            p.abstract = clean_abstract
             p.summary = self.llm.summarize(p.abstract)
             note_path = self.actor.write_note(p)
             filed_papers.append(p)

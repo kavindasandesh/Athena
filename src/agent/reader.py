@@ -12,20 +12,12 @@ from urllib.parse import urlencode
 
 import feedparser
 import httpx
-from bs4 import BeautifulSoup
 
 from agent.config import AgentConfig
 from agent.models import InboxItem, PaperRecord
+from agent.safety import EgressGuard, sanitize_text
 
 ATOM_NS = {"atom": "http://www.w3.org/2005/Atom"}
-
-
-def _clean_html(raw: str) -> str:
-    """Strip HTML tags to plain text."""
-    if "<" not in raw:
-        return " ".join(raw.split())
-    soup = BeautifulSoup(raw, "html.parser")
-    return " ".join(soup.get_text(" ").split())
 
 
 def _normalize_arxiv_id(raw_id: str) -> str:
@@ -51,6 +43,10 @@ class Reader:
 
     def __init__(self, config: AgentConfig) -> None:
         self.config = config
+        self.egress = EgressGuard(
+            rss_urls=config.rss_feeds,
+            allow_llm_hosts=(config.llm_provider != "mock" and not config.mock_mode),
+        )
 
     def fetch_arxiv(self) -> list[PaperRecord]:
         """Fetch and parse arXiv entries from fixtures (mock) or export.arxiv.org."""
@@ -70,7 +66,7 @@ class Reader:
                     "sortOrder": "descending",
                 }
             )
-            url = f"https://export.arxiv.org/api/query?{params}"
+            url = self.egress.validate_url(f"https://export.arxiv.org/api/query?{params}")
             resp = httpx.get(url, timeout=15.0)
             resp.raise_for_status()
             xml_text = resp.text
@@ -83,10 +79,10 @@ class Reader:
         for entry in root.findall("atom:entry", ATOM_NS):
             raw_id = (entry.findtext("atom:id", default="", namespaces=ATOM_NS) or "").strip()
             paper_id = _normalize_arxiv_id(raw_id)
-            title = _clean_html(
+            title = sanitize_text(
                 entry.findtext("atom:title", default="", namespaces=ATOM_NS) or ""
             )
-            abstract = _clean_html(
+            abstract = sanitize_text(
                 entry.findtext("atom:summary", default="", namespaces=ATOM_NS) or ""
             )
             published = (
@@ -126,7 +122,8 @@ class Reader:
                 raw_feeds.append(rss_fixture.read_text(encoding="utf-8"))
         else:
             for url in self.config.rss_feeds:
-                resp = httpx.get(url, timeout=15.0)
+                safe_url = self.egress.validate_url(url)
+                resp = httpx.get(safe_url, timeout=15.0)
                 resp.raise_for_status()
                 raw_feeds.append(resp.text)
 
@@ -141,8 +138,8 @@ class Reader:
                 else:
                     paper_id = "rss-" + hashlib.sha256(raw_id.encode("utf-8")).hexdigest()[:12]
 
-                title = _clean_html(str(entry.get("title", "")))
-                abstract = _clean_html(
+                title = sanitize_text(str(entry.get("title", "")))
+                abstract = sanitize_text(
                     str(entry.get("summary", entry.get("description", "")))
                 )
                 published = str(entry.get("published", entry.get("updated", "unknown")))[:10]
