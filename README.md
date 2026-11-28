@@ -13,15 +13,18 @@ Each scheduled run:
 
 ## 15-Minute Quickstart (No API Keys Required)
 
-Prerequisites: Python 3.12+ and [`uv`](https://docs.astral.sh/uv/).
+Prerequisites: [`uv`](https://docs.astral.sh/uv/getting-started/installation/) and `git`.
+You do not need to install Python yourself: `uv` reads `.python-version` and downloads Python 3.12 if needed.
 
 ```bash
-git clone <your-repo-url>
-cd weekly-reading-brief-agent
+git clone https://github.com/kavindasandesh/Athena.git
+cd Athena
 uv sync --extra dev
-cp .env.example .env
+cp .env.example .env        # Windows cmd: copy .env.example .env  (PowerShell: cp works)
 uv run agent run --mock
 ```
+
+The `.env` step is optional in mock mode: the defaults already use `LLM_PROVIDER=mock`.
 
 Outputs are written inside `workspace/`:
 - `workspace/briefs/YYYY-MM-DD.md` — Friday reading brief with new papers, upcoming deadlines, and flagged conflicts
