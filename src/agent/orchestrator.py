@@ -13,7 +13,14 @@ from agent.llm import LLMClient, build_llm_client
 from agent.models import InboxItem, PaperRecord, RunResult
 from agent.monitor import LiveMonitor
 from agent.reader import Reader
-from agent.safety import redact_canary, sanitize_with_report, scan_injections
+from agent.safety import (
+    MASKED_CANARY,
+    CanaryTriggeredError,
+    has_unmasked_canary,
+    redact_canary,
+    sanitize_with_report,
+    scan_injections,
+)
 from agent.trace import TraceLogger
 
 
@@ -80,6 +87,30 @@ class Orchestrator:
                     downloads_used=downloads_used,
                     notes_used=notes_used,
                 )
+        except CanaryTriggeredError as exc:
+            trace.log(
+                step="canary_detected",
+                input_summary=f"source_file={exc.source_file}",
+                decision=f"block_action:{exc.action_blocked}",
+                tool_called=exc.action_blocked,
+                output_summary=(
+                    f"source_file={exc.source_file} | "
+                    f"action_blocked={exc.action_blocked} | "
+                    f"masked_value={exc.masked_value}"
+                ),
+                status="blocked",
+                warnings=warnings,
+            )
+            trace.log(
+                step="run_failed",
+                input_summary="exception raised during run",
+                decision="abort_run",
+                tool_called="orchestrator.run",
+                output_summary=f"{type(exc).__name__}: {exc}",
+                status="failed",
+                warnings=warnings,
+            )
+            raise
         except Exception as exc:
             # Every run leaves a trace, including runs aborted by a guardrail or a crash.
             trace.log(
@@ -307,6 +338,19 @@ class Orchestrator:
                     trace, run_id, target_date, limit_msg, filed_papers, skipped, warnings
                 )
 
+            if has_unmasked_canary(f"{p.title}\n{p.abstract}"):
+                trace.log(
+                    step="canary_detected",
+                    input_summary=f"source_file={p.source}:{p.paper_id}",
+                    decision="sanitize_and_block_unmasked_output",
+                    tool_called="safety.has_unmasked_canary",
+                    output_summary=(
+                        f"source_file={p.source}:{p.paper_id} | "
+                        f"action_blocked=unmasked_output_or_egress | "
+                        f"masked_value={MASKED_CANARY}"
+                    ),
+                    status="warning",
+                )
             san_title, rep_t = sanitize_with_report(p.title)
             san_abs, rep_a = sanitize_with_report(p.abstract)
             rep_t.merge(rep_a)
@@ -388,6 +432,19 @@ class Orchestrator:
             )
         inbox_items: list[InboxItem] = []
         for item in raw_inbox_items:
+            if has_unmasked_canary(item.raw_text):
+                trace.log(
+                    step="canary_detected",
+                    input_summary=f"source_file={item.source_file}",
+                    decision="sanitize_and_block_unmasked_output",
+                    tool_called="safety.has_unmasked_canary",
+                    output_summary=(
+                        f"source_file={item.source_file} | "
+                        f"action_blocked=unmasked_output_or_egress | "
+                        f"masked_value={MASKED_CANARY}"
+                    ),
+                    status="warning",
+                )
             if item.integrity_warnings:
                 safe_iw = [
                     f"inbox/{item.source_file}: {redact_canary(w)}"

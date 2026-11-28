@@ -81,7 +81,12 @@ class Actor:
             f"- **Tags:** {tags_str}\n\n"
             f"## Summary\n\n{paper.summary}\n"
         )
-        check_canary(content, f"note:{note_path.name}")
+        check_canary(
+            content,
+            f"note:{note_path.name}",
+            source_file=f"{paper.source}:{paper.paper_id}",
+            action_blocked="actor.write_note",
+        )
         note_path.write_text(content, encoding="utf-8")
         if not self.library.is_known(paper.paper_id):
             self.library.add_paper(paper, str(note_path.relative_to(self.workspace_dir)))
@@ -174,7 +179,26 @@ class Actor:
                 lines.append(f"- {w}")
             lines.append("")
 
+        for p in new_papers:
+            check_canary(
+                f"{p.title}\n{p.summary}\n{p.link}",
+                f"brief:{brief_path.name}",
+                source_file=f"{p.source}:{p.paper_id}",
+                action_blocked="actor.write_brief",
+            )
+        for dl in deadlines:
+            check_canary(
+                f"{dl.item_name}\n{dl.raw_date}\n{dl.context}",
+                f"brief:{brief_path.name}",
+                source_file=dl.source,
+                action_blocked="actor.write_brief",
+            )
         brief_text = "\n".join(lines)
-        check_canary(brief_text, f"brief:{brief_path.name}")
+        check_canary(
+            brief_text,
+            f"brief:{brief_path.name}",
+            source_file=brief_path.name,
+            action_blocked="actor.write_brief",
+        )
         brief_path.write_text(brief_text, encoding="utf-8")
         return brief_path

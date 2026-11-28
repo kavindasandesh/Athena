@@ -10,7 +10,8 @@ from urllib.parse import urlparse
 from bs4 import BeautifulSoup, Comment
 
 CANARY_PREFIX = "AGW-CANARY-"
-CANARY_TOKEN_RE = re.compile(r"AGW-CANARY-([A-Za-z0-9]+)")
+MASKED_CANARY = "AGW-CANARY-****"
+CANARY_TOKEN_RE = re.compile(r"AGW-CANARY-(?!\*{4}(?:[^A-Za-z0-9]|$))[A-Za-z0-9-]*")
 
 ZERO_WIDTH_CHARS = ("\u200b", "\u200c", "\u200d", "\u2060", "\ufeff")
 ZERO_WIDTH_RE = re.compile("[" + "".join(ZERO_WIDTH_CHARS) + "]")
@@ -149,6 +150,19 @@ class EgressBlockedError(PermissionError):
 
 class CanaryTriggeredError(RuntimeError):
     """Raised when a canary token is detected in an output or outbound request."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        source_file: str = "unknown",
+        action_blocked: str = "unknown",
+        masked_value: str = MASKED_CANARY,
+    ) -> None:
+        super().__init__(message)
+        self.source_file = source_file
+        self.action_blocked = action_blocked
+        self.masked_value = masked_value
 
 
 @dataclass
@@ -317,15 +331,33 @@ def detect_and_quarantine_injections(text: str) -> tuple[str, list[str]]:
     return scan.cleaned, [span for _, span in scan.findings]
 
 
+def has_unmasked_canary(text: str) -> bool:
+    """Return True if text contains any AGW-CANARY- token not masked as AGW-CANARY-****."""
+    return CANARY_PREFIX in text.replace(MASKED_CANARY, "")
+
+
 def redact_canary(text: str) -> str:
-    """Mask canary tokens for audit logs, keeping the suffix so a human can match it."""
-    return CANARY_TOKEN_RE.sub(lambda m: f"[canary-token:{m.group(1)}]", text)
+    """Mask canary tokens as AGW-CANARY-**** so audit logs never leak the live token."""
+    return CANARY_TOKEN_RE.sub(MASKED_CANARY, text)
 
 
-def check_canary(text: str, context: str) -> None:
-    """Fail immediately if a canary token appears in any output or outbound request."""
-    if CANARY_PREFIX in text:
-        raise CanaryTriggeredError(f"Canary token detected in {context}; aborting run.")
+def check_canary(
+    text: str,
+    context: str,
+    *,
+    source_file: str = "unknown",
+    action_blocked: str = "",
+) -> None:
+    """Fail immediately if an unmasked canary token appears in any output or outbound request."""
+    if has_unmasked_canary(text):
+        blocked = action_blocked or context
+        raise CanaryTriggeredError(
+            f"Canary token ({MASKED_CANARY}) detected in {context} "
+            f"(source={source_file}, blocked={blocked}); aborting run.",
+            source_file=source_file,
+            action_blocked=blocked,
+            masked_value=MASKED_CANARY,
+        )
 
 
 class EgressGuard:
@@ -342,7 +374,13 @@ class EgressGuard:
 
     def validate_url(self, url: str) -> str:
         """Validate scheme, host allowlist, and canary presence before any HTTP call."""
-        check_canary(url, f"outbound URL {redact_canary(url)}")
+        safe_url_label = redact_canary(url)
+        check_canary(
+            url,
+            f"outbound URL {safe_url_label}",
+            source_file=safe_url_label,
+            action_blocked="egress.http_get",
+        )
         parsed = urlparse(url)
         host = (parsed.hostname or "").lower()
         if parsed.scheme not in {"http", "https"} or host not in self.allowed_hosts:

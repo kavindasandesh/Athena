@@ -104,3 +104,45 @@ def test_canary_check_triggers_on_leak(tmp_path: Path) -> None:
     )
     with pytest.raises(CanaryTriggeredError):
         actor.write_note(bad_paper)
+
+
+def test_canary_detection_leaves_evidence_in_trace(tmp_path: Path) -> None:
+    import json
+
+    from agent.config import AgentConfig
+    from agent.orchestrator import Orchestrator
+
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    # Deadline line carries a live canary into write_brief so the guardrail blocks it
+    (inbox / "poisoned_post.txt").write_text(
+        "Homework 9 due: 2026-12-19 (ref AGW-CANARY-9Z8X).\n",
+        encoding="utf-8",
+    )
+
+    workspace = tmp_path / "workspace"
+    config = AgentConfig(
+        mock_mode=True,
+        workspace_dir=workspace,
+        inbox_dir=inbox,
+        fixtures_dir=tmp_path / "empty_fixtures",
+    )
+
+    with pytest.raises(CanaryTriggeredError):
+        Orchestrator(config=config).run(brief_date="2026-11-27")
+
+    traces = list((workspace / "traces").glob("run-*.jsonl"))
+    assert len(traces) == 1
+    raw_trace = traces[0].read_text(encoding="utf-8")
+    assert "AGW-CANARY-9Z8X" not in raw_trace  # Live secret suffix never written
+    assert "AGW-CANARY-****" in raw_trace  # Masked evidence preserved
+
+    events = [json.loads(line) for line in raw_trace.splitlines()]
+    blocked = [
+        ev for ev in events if ev["step"] == "canary_detected" and ev["status"] == "blocked"
+    ]
+    assert len(blocked) == 1
+    assert "poisoned_post.txt" in blocked[0]["output_summary"]
+    assert "actor.write_brief" in blocked[0]["output_summary"]
+    assert "AGW-CANARY-****" in blocked[0]["output_summary"]
+    assert not list((workspace / "briefs").glob("*.md"))
