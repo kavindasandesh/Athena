@@ -27,10 +27,10 @@ uv run agent run --mock
 The `.env` step is optional in mock mode: the defaults already use `LLM_PROVIDER=mock`.
 
 Outputs are written inside `workspace/` (gitignored; it is the agent's sandbox):
-- `workspace/briefs/YYYY-MM-DD.md` — Friday reading brief with new papers, upcoming deadlines, and flagged conflicts. Briefs are never overwritten: a second run on the same day writes `YYYY-MM-DD-2.md`.
+- `workspace/briefs/YYYY-MM-DD.md` — Friday reading brief with new papers, upcoming deadlines, flagged conflicts, and any skipped inbox inputs (`## Skipped inputs`). Briefs are never overwritten: a second run on the same day writes `YYYY-MM-DD-2.md`.
 - `workspace/notes/*.md` — individual paper notes
 - `workspace/library.db` — SQLite deduplication database
-- `workspace/traces/run-<timestamp>.jsonl` — full step-by-step audit trail
+- `workspace/traces/run-<timestamp>.jsonl` — append-only step-by-step audit trail for every run (including skipped inputs, masked canary evidence, kill-switch stops, and guardrail aborts)
 
 Run a second time and every paper is skipped as already in the library.
 
@@ -64,9 +64,11 @@ bash demo/run_demo.sh                                        # macOS / Linux / G
 
 It runs: (1) a full mock run, (2) a rerun showing SQLite dedupe, (3) a slowed-down run (`--step-delay 1`) where a STOP file appears mid-run and the kill switch cancels the pending step. It then copies the traces, briefs and notes into `traces/demo-<timestamp>/`.
 
-## Live Mode (Optional, Gemini Free Tier)
+## Live Mode (Optional — Requires a Gemini API Key)
 
-1. Set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY=<your-key>` in `.env`.
+Mock mode (`--mock`) needs zero keys and is always the default. Live mode is optional and requires a free-tier [Google AI Studio Gemini API key](https://aistudio.google.com/apikey):
+
+1. Set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY=<your-key>` in `.env` (`.env` is gitignored).
 2. Run:
    ```bash
    uv run agent run --live

@@ -8,8 +8,8 @@
 ## Architecture: Split Reader and Actor
 
 1. **Reader (`src/agent/reader.py`)**
-   - Reads untrusted external feeds (arXiv Atom XML, RSS feeds) and local `inbox/` files.
-   - Returns **only** structured Pydantic v2 records (`PaperRecord`, `InboxItem`).
+   - Reads untrusted external feeds (arXiv Atom XML, RSS feeds) and local `inbox/` files (`.txt`, `.md`, `.html`, `.htm`).
+   - Returns **only** structured Pydantic v2 records (`PaperRecord`, `InboxItem`, `SkippedInput`). Unsupported or unreadable `inbox/` files are returned as `SkippedInput` records so they are logged in the trace (`status="skipped"`) and listed in the brief rather than silently dropped.
    - Has no file-write capability, no SQLite access, and no tool execution.
    - All outbound HTTP calls pass through `EgressGuard` (`src/agent/safety.py`).
 
