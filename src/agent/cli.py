@@ -58,7 +58,7 @@ def run(
     typer.echo(
         f"Run {result.run_id} [{result.status}] | "
         f"fetched={result.papers_fetched} new={result.papers_new} "
-        f"notes={result.notes_written} brief={result.brief_path}"
+        f"notes={result.notes_written} brief={result.brief_path} trace={result.trace_path}"
     )
 
 

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from agent.library import PaperLibrary
 from agent.models import DeadlineCandidate, DeadlineConflict, PaperRecord
+from agent.trace import TraceLogger
 
 
 class PathViolationError(PermissionError):
@@ -42,6 +43,11 @@ class Actor:
         self.allow_note_overwrite = allow_note_overwrite
         db_path = self._ensure_subpath(self.workspace_dir / "library.db")
         self.library = PaperLibrary(db_path)
+
+    def create_trace_logger(self, run_id: str) -> TraceLogger:
+        """Create an append-only TraceLogger inside workspace/traces/."""
+        trace_path = self._ensure_subpath(self.traces_dir / f"run-{_safe_filename(run_id)}.jsonl")
+        return TraceLogger(trace_path)
 
     def _ensure_subpath(self, target: Path) -> Path:
         resolved = target.resolve()

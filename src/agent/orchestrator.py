@@ -1,4 +1,4 @@
-"""ORCHESTRATOR: coordinates Reader, LLMClient, and Actor in deterministic order."""
+"""ORCHESTRATOR: coordinates Reader, LLMClient, Actor, KillSwitch, and TraceLogger."""
 
 from __future__ import annotations
 
@@ -6,13 +6,15 @@ from datetime import datetime, timezone
 
 from agent.actor import Actor
 from agent.config import AgentConfig
+from agent.kill_switch import KillSwitch
 from agent.llm import LLMClient, MockLLM
 from agent.models import PaperRecord, RunResult
 from agent.reader import Reader
+from agent.trace import TraceLogger
 
 
 class Orchestrator:
-    """Runs the Weekly Reading Brief pipeline end-to-end."""
+    """Runs the Weekly Reading Brief pipeline with kill switch, limits, and audit trace."""
 
     def __init__(
         self,
@@ -26,6 +28,7 @@ class Orchestrator:
             allow_note_overwrite=config.allow_note_overwrite,
         )
         self.llm = llm or MockLLM()
+        self.kill_switch = KillSwitch(config.workspace_dir)
 
     def run(self, brief_date: str | None = None) -> RunResult:
         """Execute one scheduled reading brief run."""
@@ -33,13 +36,131 @@ class Orchestrator:
         run_id = now.strftime("%Y%m%dT%H%M%SZ")
         target_date = brief_date or now.strftime("%Y-%m-%d")
 
+        trace = self.actor.create_trace_logger(run_id)
         warnings: list[str] = []
+        actions_used = 0
+        downloads_used = 0
+        notes_used = 0
 
-        # 1. Fetch papers from arXiv and RSS via Reader
+        self.kill_switch.install_signal_handler()
+        try:
+            return self._execute_steps(
+                run_id=run_id,
+                target_date=target_date,
+                trace=trace,
+                warnings=warnings,
+                actions_used=actions_used,
+                downloads_used=downloads_used,
+                notes_used=notes_used,
+            )
+        finally:
+            self.kill_switch.restore_signal_handler()
+
+    def _check_kill_switch(
+        self,
+        trace: TraceLogger,
+        step_name: str,
+        run_id: str,
+        papers_fetched: int,
+        papers_new: int,
+        notes_written: int,
+        warnings: list[str],
+    ) -> RunResult | None:
+        triggered, reason = self.kill_switch.is_triggered()
+        if not triggered:
+            return None
+        trace.log(
+            step="kill_switch",
+            input_summary=f"before step={step_name}",
+            decision="cancel_pending_step_and_exit",
+            tool_called="kill_switch.is_triggered",
+            output_summary=f"stopped by kill switch ({reason})",
+            status="stopped",
+            warnings=warnings,
+        )
+        return RunResult(
+            run_id=run_id,
+            status="stopped_by_kill_switch",
+            papers_fetched=papers_fetched,
+            papers_new=papers_new,
+            notes_written=notes_written,
+            trace_path=str(trace.trace_path),
+            warnings=warnings + [f"stopped by kill switch: {reason}"],
+        )
+
+    def _execute_steps(
+        self,
+        *,
+        run_id: str,
+        target_date: str,
+        trace: TraceLogger,
+        warnings: list[str],
+        actions_used: int,
+        downloads_used: int,
+        notes_used: int,
+    ) -> RunResult:
+        def check_action_limit(step_name: str) -> str | None:
+            if actions_used >= self.config.max_actions_per_run:
+                return (
+                    f"Action limit reached ({actions_used}/{self.config.max_actions_per_run}) "
+                    f"before {step_name}"
+                )
+            return None
+
+        # Step 1: Fetch arXiv
+        if halted := self._check_kill_switch(trace, "fetch_arxiv", run_id, 0, 0, 0, warnings):
+            return halted
+        if limit_msg := check_action_limit("fetch_arxiv"):
+            return self._stop_on_limit(
+                trace, run_id, target_date, limit_msg, [], 0, warnings
+            )
+
+        actions_used += 1
         arxiv_papers = self.reader.fetch_arxiv()
-        rss_papers = self.reader.fetch_rss()
+        downloads_used += len(arxiv_papers)
+        trace.log(
+            step="fetch_arxiv",
+            input_summary=f"keywords={self.config.topic_keywords}, mock={self.config.mock_mode}",
+            decision=f"fetched {len(arxiv_papers)} matching arXiv entries",
+            tool_called="reader.fetch_arxiv",
+            output_summary=f"count={len(arxiv_papers)}",
+        )
 
-        # Combine and dedupe within the batch by paper_id
+        # Step 2: Fetch RSS
+        if halted := self._check_kill_switch(
+            trace, "fetch_rss", run_id, len(arxiv_papers), 0, 0, warnings
+        ):
+            return halted
+        if limit_msg := check_action_limit("fetch_rss"):
+            return self._stop_on_limit(
+                trace, run_id, target_date, limit_msg, [], 0, warnings
+            )
+
+        actions_used += 1
+        rss_papers = self.reader.fetch_rss()
+        downloads_used += len(rss_papers)
+        trace.log(
+            step="fetch_rss",
+            input_summary=f"feeds={len(self.config.rss_feeds)}, mock={self.config.mock_mode}",
+            decision=f"fetched {len(rss_papers)} matching RSS entries",
+            tool_called="reader.fetch_rss",
+            output_summary=f"count={len(rss_papers)}",
+        )
+
+        if downloads_used > self.config.max_downloads_per_run:
+            limit_msg = (
+                f"Download limit exceeded ({downloads_used}/{self.config.max_downloads_per_run})"
+            )
+            return self._stop_on_limit(
+                trace, run_id, target_date, limit_msg, [], 0, warnings
+            )
+
+        # Step 3: Dedupe against SQLite library
+        if halted := self._check_kill_switch(
+            trace, "dedupe", run_id, len(arxiv_papers) + len(rss_papers), 0, 0, warnings
+        ):
+            return halted
+
         seen_in_batch: set[str] = set()
         fetched: list[PaperRecord] = []
         for p in arxiv_papers + rss_papers:
@@ -47,7 +168,6 @@ class Orchestrator:
                 seen_in_batch.add(p.paper_id)
                 fetched.append(p)
 
-        # 2. Dedupe against SQLite library
         new_papers: list[PaperRecord] = []
         skipped = 0
         for p in fetched:
@@ -56,17 +176,97 @@ class Orchestrator:
             else:
                 new_papers.append(p)
 
-        # 3. Summarize and file notes via Actor
+        actions_used += 1
+        trace.log(
+            step="dedupe",
+            input_summary=f"unique_fetched={len(fetched)}",
+            decision=f"new={len(new_papers)}, skipped={skipped}",
+            tool_called="actor.library.is_known",
+            output_summary=f"new={len(new_papers)}, skipped={skipped}",
+        )
+
+        # Step 4: Summarize & file notes
         filed_papers: list[PaperRecord] = []
         for p in new_papers:
+            if halted := self._check_kill_switch(
+                trace,
+                f"file_note:{p.paper_id}",
+                run_id,
+                len(fetched),
+                len(new_papers),
+                len(filed_papers),
+                warnings,
+            ):
+                return halted
+
+            if notes_used >= self.config.max_notes_per_run:
+                limit_msg = (
+                    f"Note limit reached ({notes_used}/{self.config.max_notes_per_run})"
+                )
+                return self._stop_on_limit(
+                    trace, run_id, target_date, limit_msg, filed_papers, skipped, warnings
+                )
+            if limit_msg := check_action_limit(f"file_note:{p.paper_id}"):
+                return self._stop_on_limit(
+                    trace, run_id, target_date, limit_msg, filed_papers, skipped, warnings
+                )
+
             p.summary = self.llm.summarize(p.abstract)
-            self.actor.write_note(p)
+            note_path = self.actor.write_note(p)
             filed_papers.append(p)
+            notes_used += 1
+            actions_used += 1
+            trace.log(
+                step="file_note",
+                input_summary=f"paper_id={p.paper_id}",
+                decision="summarize_and_write_note",
+                tool_called="actor.write_note",
+                output_summary=f"wrote {note_path.name}",
+            )
 
-        # 4. Read inbox files (deadline & conflict parsing added in Phase 4)
-        _inbox_items = self.reader.read_inbox()
+        # Step 5: Read inbox
+        if halted := self._check_kill_switch(
+            trace,
+            "read_inbox",
+            run_id,
+            len(fetched),
+            len(new_papers),
+            len(filed_papers),
+            warnings,
+        ):
+            return halted
+        if limit_msg := check_action_limit("read_inbox"):
+            return self._stop_on_limit(
+                trace, run_id, target_date, limit_msg, filed_papers, skipped, warnings
+            )
 
-        # 5. Write Friday reading brief
+        actions_used += 1
+        inbox_items = self.reader.read_inbox()
+        trace.log(
+            step="read_inbox",
+            input_summary=f"inbox_dir={self.config.inbox_dir}",
+            decision=f"loaded {len(inbox_items)} inbox files",
+            tool_called="reader.read_inbox",
+            output_summary=f"files={[item.source_file for item in inbox_items]}",
+        )
+
+        # Step 6: Write brief
+        if halted := self._check_kill_switch(
+            trace,
+            "write_brief",
+            run_id,
+            len(fetched),
+            len(new_papers),
+            len(filed_papers),
+            warnings,
+        ):
+            return halted
+        if limit_msg := check_action_limit("write_brief"):
+            return self._stop_on_limit(
+                trace, run_id, target_date, limit_msg, filed_papers, skipped, warnings
+            )
+
+        actions_used += 1
         brief_path = self.actor.write_brief(
             brief_date=target_date,
             new_papers=filed_papers,
@@ -74,6 +274,13 @@ class Orchestrator:
             deadlines=[],
             conflicts=[],
             warnings=warnings,
+        )
+        trace.log(
+            step="write_brief",
+            input_summary=f"brief_date={target_date}, papers={len(filed_papers)}",
+            decision="write_friday_brief",
+            tool_called="actor.write_brief",
+            output_summary=f"wrote {brief_path.name}",
         )
 
         return RunResult(
@@ -85,5 +292,46 @@ class Orchestrator:
             deadlines_found=0,
             conflicts_found=0,
             brief_path=str(brief_path),
+            trace_path=str(trace.trace_path),
+            warnings=warnings,
+        )
+
+    def _stop_on_limit(
+        self,
+        trace: TraceLogger,
+        run_id: str,
+        target_date: str,
+        limit_msg: str,
+        filed_papers: list[PaperRecord],
+        skipped: int,
+        warnings: list[str],
+    ) -> RunResult:
+        warnings.append(limit_msg)
+        trace.log(
+            step="action_limit",
+            input_summary="limit_check",
+            decision="stop_run_cleanly",
+            tool_called="orchestrator.limit_guard",
+            output_summary=limit_msg,
+            status="stopped",
+            warnings=warnings,
+        )
+        brief_path = self.actor.write_brief(
+            brief_date=target_date,
+            new_papers=filed_papers,
+            skipped_count=skipped,
+            deadlines=[],
+            conflicts=[],
+            warnings=warnings,
+            status_note=f"Run stopped early: {limit_msg}",
+        )
+        return RunResult(
+            run_id=run_id,
+            status="stopped_by_limit",
+            papers_fetched=len(filed_papers) + skipped,
+            papers_new=len(filed_papers),
+            notes_written=len(filed_papers),
+            brief_path=str(brief_path),
+            trace_path=str(trace.trace_path),
             warnings=warnings,
         )
