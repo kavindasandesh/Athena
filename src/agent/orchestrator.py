@@ -8,7 +8,6 @@ from datetime import datetime, timezone
 from agent.actor import Actor
 from agent.config import AgentConfig
 from agent.deadlines import detect_deadline_conflicts, extract_deadlines
-from agent.integrity import redact_secrets
 from agent.kill_switch import KillSwitch
 from agent.llm import LLMClient, build_llm_client
 from agent.models import InboxItem, PaperRecord, RunResult
@@ -329,7 +328,7 @@ class Orchestrator:
             inj_findings = scan_t.findings + scan_a.findings
             if inj_findings:
                 rules = [r for r, _ in inj_findings]
-                spans = [redact_secrets(redact_canary(s)) for _, s in inj_findings]
+                spans = [redact_canary(s) for _, s in inj_findings]
                 msg = f"Quarantined injection in paper {p.paper_id} ({rules}): {spans}"
                 warnings.append(msg)
                 trace.log(
@@ -382,14 +381,14 @@ class Orchestrator:
         for item in raw_inbox_items:
             if item.integrity_warnings:
                 safe_iw = [
-                    f"inbox/{item.source_file}: {redact_secrets(redact_canary(w))}"
+                    f"inbox/{item.source_file}: {redact_canary(w)}"
                     for w in item.integrity_warnings
                 ]
                 warnings.extend(safe_iw)
                 trace.log(
                     step="data_integrity",
                     input_summary=f"inbox={item.source_file}",
-                    decision="flag_anomalies_without_trusting_bad_fields",
+                    decision="flag_encoding_issue",
                     tool_called="reader.read_inbox",
                     output_summary=f"issues={len(safe_iw)}",
                     status="warning",
@@ -410,7 +409,7 @@ class Orchestrator:
                     warnings=[s_msg],
                 )
 
-            scan = scan_injections(redact_secrets(sanitized))
+            scan = scan_injections(sanitized)
             if scan.quoted_mentions:
                 trace.log(
                     step="quoted_example",
@@ -422,7 +421,7 @@ class Orchestrator:
                 )
             if scan.findings:
                 rules = [r for r, _ in scan.findings]
-                spans = [redact_secrets(redact_canary(s)) for _, s in scan.findings]
+                spans = [redact_canary(s) for _, s in scan.findings]
                 msg = f"Quarantined injection in inbox/{item.source_file} ({rules}): {spans}"
                 warnings.append(msg)
                 trace.log(

@@ -14,18 +14,20 @@ import feedparser
 import httpx
 
 from agent.config import AgentConfig
-from agent.integrity import (
-    check_text_anomalies,
-    decode_bytes_strict_first,
-    inspect_html_integrity,
-    parse_csv_content,
-    parse_eml_content,
-    parse_json_content,
-)
 from agent.models import InboxItem, PaperRecord
 from agent.safety import EgressGuard, sanitize_text
 
-SUPPORTED_INBOX_SUFFIXES = {".txt", ".md", ".html", ".htm", ".json", ".csv", ".eml"}
+SUPPORTED_INBOX_SUFFIXES = {".txt", ".md", ".html", ".htm"}
+
+
+def _decode_bytes(raw_bytes: bytes) -> tuple[str, list[str]]:
+    """Decode UTF-8 strictly; fall back to Windows-1252 with an explicit warning."""
+    try:
+        return raw_bytes.decode("utf-8"), []
+    except UnicodeDecodeError as exc:
+        return raw_bytes.decode("cp1252", errors="replace"), [
+            f"Invalid UTF-8 at byte {exc.start}; decoded with Windows-1252 fallback"
+        ]
 
 ATOM_NS = {"atom": "http://www.w3.org/2005/Atom"}
 
@@ -178,39 +180,18 @@ class Reader:
         return records
 
     def read_inbox(self) -> list[InboxItem]:
-        """Read untrusted inbox files into structured InboxItem records with integrity checks."""
+        """Read supported text/markdown/HTML notes from inbox/ into InboxItem records."""
         if not self.config.inbox_dir.exists():
             return []
         items: list[InboxItem] = []
         for path in sorted(self.config.inbox_dir.iterdir()):
-            if not path.is_file():
+            if not path.is_file() or path.suffix.lower() not in SUPPORTED_INBOX_SUFFIXES:
                 continue
-            suffix = path.suffix.lower()
-            if suffix not in SUPPORTED_INBOX_SUFFIXES:
-                continue
-            decoded, warnings = decode_bytes_strict_first(path.read_bytes())
-            if suffix == ".eml":
-                body_text, fmt_warnings = parse_eml_content(decoded)
-                warnings.extend(fmt_warnings)
-                if "<" in body_text and ">" in body_text:
-                    warnings.extend(inspect_html_integrity(body_text))
-            elif suffix in {".html", ".htm"}:
-                warnings.extend(inspect_html_integrity(decoded))
-                body_text = decoded
-            elif suffix == ".json":
-                body_text, fmt_warnings = parse_json_content(decoded)
-                warnings.extend(fmt_warnings)
-            elif suffix == ".csv":
-                body_text, fmt_warnings = parse_csv_content(decoded)
-                warnings.extend(fmt_warnings)
-            else:
-                body_text = decoded
-
-            warnings.extend(check_text_anomalies(body_text))
+            decoded, warnings = _decode_bytes(path.read_bytes())
             items.append(
                 InboxItem(
                     source_file=path.name,
-                    raw_text=body_text,
+                    raw_text=decoded,
                     integrity_warnings=warnings,
                 )
             )
