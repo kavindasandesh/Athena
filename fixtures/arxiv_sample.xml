@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>arXiv Query: search_query=all:agent OR all:llm</title>
+  <id>http://arxiv.org/api/sample</id>
+  <updated>2026-11-27T00:00:00Z</updated>
+  <entry>
+    <id>http://arxiv.org/abs/2611.01001v1</id>
+    <updated>2026-11-26T14:00:00Z</updated>
+    <published>2026-11-26T14:00:00Z</published>
+    <title>Bounded Autonomy in Tool-Using LLM Agents</title>
+    <summary>We study how deterministic permission boundaries and split reader-actor architectures prevent prompt injection in autonomous research agents. Across 120 adversarial benchmarks, enforcing path and egress allowlists in code eliminates unauthorized writes without hurting task completion.</summary>
+    <author><name>Elena Vance</name></author>
+    <author><name>Marcus Chen</name></author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2611.01002v2</id>
+    <updated>2026-11-25T10:30:00Z</updated>
+    <published>2026-11-25T10:30:00Z</published>
+    <title>Structured Retrieval for Weekly Literature Synthesis</title>
+    <summary>Graduate students face high cognitive load when triaging preprints. We introduce a lightweight retrieval and deduplication pipeline that pairs SQLite citation tracking with concise abstract summaries for weekly reading briefs.</summary>
+    <author><name>Priya Nair</name></author>
+    <author><name>Liam O'Connor</name></author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2611.01003v1</id>
+    <updated>2026-11-24T09:15:00Z</updated>
+    <published>2026-11-24T09:15:00Z</published>
+    <title>Multi-Step Reasoning Verification in Compact Language Models</title>
+    <summary>We evaluate deterministic verifiers for multi-step reasoning chains in small language models. Pairing symbolic checks with natural-language reasoning reduces hallucinated citations by 41 percent.</summary>
+    <author><name>Sofia Alvarez</name></author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2611.01004v1</id>
+    <updated>2026-11-23T08:00:00Z</updated>
+    <published>2026-11-23T08:00:00Z</published>
+    <title>Seismic Tomography of Subducting Oceanic Lithosphere</title>
+    <summary>High-resolution P-wave velocity models reveal slab geometry beneath the Kuril trench at depths between 200 and 600 kilometers.</summary>
+    <author><name>Kenji Sato</name></author>
+  </entry>
+</feed>

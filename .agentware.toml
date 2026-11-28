@@ -1,0 +1,2 @@
+track = "Research & Study"
+pitch = "Autonomous weekly reading brief agent that curates arXiv/RSS papers, dedupes against SQLite, extracts inbox deadlines, and flags source conflicts."

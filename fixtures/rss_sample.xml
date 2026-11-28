@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>CS Research Reading Group Feed</title>
+    <link>https://example.org/reading-group</link>
+    <description>Weekly curated papers for graduate study</description>
+    <item>
+      <title>Auditable Agent Traces for Reproducible Study Workflows</title>
+      <link>https://example.org/posts/auditable-agent-traces</link>
+      <guid>rss-auditable-traces-2026</guid>
+      <pubDate>Thu, 26 Nov 2026 12:00:00 GMT</pubDate>
+      <description>&lt;p&gt;An empirical study on how append-only JSONL execution traces improve debugging and trust in autonomous study assistants.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Bounded Autonomy in Tool-Using LLM Agents</title>
+      <link>http://arxiv.org/abs/2611.01001v1</link>
+      <guid>http://arxiv.org/abs/2611.01001v1</guid>
+      <pubDate>Thu, 26 Nov 2026 14:00:00 GMT</pubDate>
+      <description>Duplicate entry of arXiv 2611.01001 to verify batch deduplication.</description>
+    </item>
+  </channel>
+</rss>

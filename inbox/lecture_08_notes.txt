@@ -1,0 +1,6 @@
+CS 6820 — Lecture 08 Notes (Distributed Systems & Agents)
+
+Key announcements from Prof. Miller:
+- Problem Set 3 deadline: 2026-12-04 (submit PDF on Gradescope before 23:59).
+- Reading Response 5 due: December 8, 2026.
+- Remember to review the paper on bounded autonomy before Friday's seminar.
