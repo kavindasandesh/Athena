@@ -24,7 +24,10 @@ def run(
     mock: bool = typer.Option(
         True,
         "--mock/--live",
-        help="Run in deterministic mock mode using local fixtures (default: --mock).",
+        help=(
+            "Run in deterministic mock mode using local fixtures (default: --mock), "
+            "or live mode using LLM_PROVIDER from .env (--live)."
+        ),
     ),
     date: Optional[str] = typer.Option(
         None,

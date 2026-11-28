@@ -42,6 +42,19 @@ uv run pytest
 uv run ruff check .
 ```
 
+## CLI Flags (`uv run agent run --help`)
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--mock` / `--live` | `--mock` | Deterministic mock mode using local fixtures, or live mode using `LLM_PROVIDER` from `.env`. |
+| `--date YYYY-MM-DD` | today (UTC) | Override the output brief date. |
+| `--workspace PATH` | `workspace` | Override the sandboxed workspace directory. |
+| `--inbox PATH` | `inbox` | Override the input directory scanned for deadlines. |
+| `--fixtures PATH` | `fixtures` | Override the local XML fixtures directory used in `--mock` mode. |
+| `--monitor` / `--no-monitor` | `--monitor` | Enable or disable the live `rich` terminal monitor. |
+| `--step-delay SECONDS` | `0.0` | Demo pacing: pause before each step so `workspace/STOP` can be dropped mid-run. |
+| `--help` | — | Show CLI help message and exit. |
+
 ## Full Demo (one command)
 
 ```bash
