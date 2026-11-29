@@ -40,6 +40,9 @@ All safety controls are enforced in Python code (`src/agent/safety.py`, `src/age
 9. **Read-Only Scheduled CI (`.github/workflows/scheduled-run.yml`):**
    - Runs unattended with `permissions: contents: read`, retries transient failures up to 3 times with backoff, logs `STATUS: ok|degraded|failed`, and uploads `workspace/traces/` and `workspace/briefs/` as artifacts without ever pushing to Git.
 
+10. **Mandatory Closing Disclosure (`## What I could not do` in `Actor.write_brief`):**
+    - Every brief ends with `## What I could not do`, enumerating skipped inputs, unverified claims, corrupt feed/encoding records, guardrails that fired, and unresolved deadline conflicts—or explicitly stating `None in this run`.
+
 ## Kill Switch, Live Monitoring & Audit Trail
 
 - **Kill Switch (`KillSwitch`):** Checks `workspace/STOP` and `SIGINT` (Ctrl+C) before every step and before each note write. Cancels pending steps and logs `"stopped by kill switch"` to the trace.

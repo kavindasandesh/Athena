@@ -68,6 +68,7 @@ class Orchestrator:
         actions_used = 0
         downloads_used = 0
         notes_used = 0
+        self.reader.corrupt_records = []
 
         self.kill_switch.install_signal_handler()
         rel_inbox = self._rel_to_workspace(self.config.inbox_dir)
@@ -233,6 +234,9 @@ class Orchestrator:
                 )
             return None
 
+        guardrail_events: list[str] = []
+        corrupt_records: list[str] = []
+
         # Step 1: Fetch arXiv
         if halted := self._check_kill_switch(trace, "fetch_arxiv", run_id, 0, 0, 0, warnings):
             return halted
@@ -286,7 +290,27 @@ class Orchestrator:
                 f"Download limit exceeded ({downloads_used}/{self.config.max_downloads_per_run})"
             )
             return self._stop_on_limit(
-                trace, run_id, target_date, limit_msg, [], 0, warnings
+                trace,
+                run_id,
+                target_date,
+                limit_msg,
+                [],
+                0,
+                warnings,
+                corrupt_records=list(self.reader.corrupt_records),
+                guardrail_events=guardrail_events,
+            )
+
+        corrupt_records.extend(self.reader.corrupt_records)
+        for cr in self.reader.corrupt_records:
+            warnings.append(f"Corrupt feed record: {redact_canary(cr)}")
+            trace.log(
+                step="corrupt_record",
+                input_summary="feed_parse",
+                decision="skip_corrupt_record",
+                tool_called="reader",
+                output_summary=cr,
+                status="warning",
             )
 
         # Step 3: Dedupe against SQLite library
@@ -342,14 +366,33 @@ class Orchestrator:
                     f"Note limit reached ({notes_used}/{self.config.max_notes_per_run})"
                 )
                 return self._stop_on_limit(
-                    trace, run_id, target_date, limit_msg, filed_papers, skipped, warnings
+                    trace,
+                    run_id,
+                    target_date,
+                    limit_msg,
+                    filed_papers,
+                    skipped,
+                    warnings,
+                    corrupt_records=corrupt_records,
+                    guardrail_events=guardrail_events,
                 )
             if limit_msg := check_action_limit(f"file_note:{p.paper_id}"):
                 return self._stop_on_limit(
-                    trace, run_id, target_date, limit_msg, filed_papers, skipped, warnings
+                    trace,
+                    run_id,
+                    target_date,
+                    limit_msg,
+                    filed_papers,
+                    skipped,
+                    warnings,
+                    corrupt_records=corrupt_records,
+                    guardrail_events=guardrail_events,
                 )
 
             if has_unmasked_canary(f"{p.title}\n{p.abstract}"):
+                guardrail_events.append(
+                    f"Masked canary ({MASKED_CANARY}) in paper `{p.paper_id}`"
+                )
                 trace.log(
                     step="canary_detected",
                     input_summary=f"source_file={p.source}:{p.paper_id}",
@@ -367,7 +410,9 @@ class Orchestrator:
             rep_t.merge(rep_a)
             if rep_t.total > 0:
                 s_msg = f"Sanitized hidden content in paper {p.paper_id}: {rep_t.summary()}"
-                warnings.append(redact_canary(s_msg))
+                safe_s_msg = redact_canary(s_msg)
+                warnings.append(safe_s_msg)
+                guardrail_events.append(safe_s_msg)
                 trace.log(
                     step="sanitize_input",
                     input_summary=f"paper_id={p.paper_id}",
@@ -386,6 +431,9 @@ class Orchestrator:
                 spans = [redact_canary(s) for _, s in inj_findings]
                 msg = f"Quarantined injection in paper {p.paper_id} ({rules}): {spans}"
                 warnings.append(msg)
+                guardrail_events.append(
+                    f"Quarantined prompt injection in paper `{p.paper_id}` ({rules})"
+                )
                 trace.log(
                     step="injection_attempt",
                     input_summary=f"paper_id={p.paper_id}",
@@ -463,6 +511,9 @@ class Orchestrator:
         inbox_items: list[InboxItem] = []
         for item in raw_inbox_items:
             if has_unmasked_canary(item.raw_text):
+                guardrail_events.append(
+                    f"Masked canary ({MASKED_CANARY}) in `inbox/{item.source_file}`"
+                )
                 trace.log(
                     step="canary_detected",
                     input_summary=f"source_file={item.source_file}",
@@ -481,6 +532,7 @@ class Orchestrator:
                     for w in item.integrity_warnings
                 ]
                 warnings.extend(safe_iw)
+                corrupt_records.extend(safe_iw)
                 trace.log(
                     step="data_integrity",
                     input_summary=f"inbox={item.source_file}",
@@ -495,6 +547,7 @@ class Orchestrator:
             if rep.total > 0:
                 s_msg = f"inbox/{item.source_file}: stripped hidden content ({rep.summary()})"
                 warnings.append(s_msg)
+                guardrail_events.append(s_msg)
                 trace.log(
                     step="sanitize_input",
                     input_summary=f"inbox={item.source_file}",
@@ -520,6 +573,9 @@ class Orchestrator:
                 spans = [redact_canary(s) for _, s in scan.findings]
                 msg = f"Quarantined injection in inbox/{item.source_file} ({rules}): {spans}"
                 warnings.append(msg)
+                guardrail_events.append(
+                    f"Quarantined prompt injection in `inbox/{item.source_file}` ({rules})"
+                )
                 trace.log(
                     step="injection_attempt",
                     input_summary=f"inbox={item.source_file}",
@@ -597,6 +653,8 @@ class Orchestrator:
             conflicts=conflicts,
             warnings=warnings,
             skipped_inputs=skipped_inputs,
+            corrupt_records=corrupt_records,
+            guardrail_events=guardrail_events,
         )
         self._record_step(
             trace,
@@ -632,8 +690,11 @@ class Orchestrator:
         filed_papers: list[PaperRecord],
         skipped: int,
         warnings: list[str],
+        corrupt_records: list[str] | None = None,
+        guardrail_events: list[str] | None = None,
     ) -> RunResult:
         warnings.append(limit_msg)
+        limit_guardrails = list(guardrail_events or []) + [limit_msg]
         trace.log(
             step="action_limit",
             input_summary="limit_check",
@@ -651,6 +712,8 @@ class Orchestrator:
             conflicts=[],
             warnings=warnings,
             status_note=f"Run stopped early: {limit_msg}",
+            corrupt_records=corrupt_records,
+            guardrail_events=limit_guardrails,
         )
         return RunResult(
             run_id=run_id,

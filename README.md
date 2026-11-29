@@ -27,7 +27,7 @@ uv run agent run --mock
 The `.env` step is optional in mock mode: the defaults already use `LLM_PROVIDER=mock`.
 
 Outputs are written inside `workspace/` (gitignored; it is the agent's sandbox):
-- `workspace/briefs/YYYY-MM-DD.md` — Friday reading brief with new papers, upcoming deadlines, flagged conflicts, and any skipped inbox inputs (`## Skipped inputs`). Briefs are never overwritten: a second run on the same day writes `YYYY-MM-DD-2.md`.
+- `workspace/briefs/YYYY-MM-DD.md` — Friday reading brief with new papers, upcoming deadlines, flagged conflicts, skipped inbox inputs (`## Skipped inputs`), and a closing `## What I could not do` summary (`None in this run` when clean). Briefs are never overwritten: a second run on the same day writes `YYYY-MM-DD-2.md`.
 - `workspace/notes/*.md` — individual paper notes
 - `workspace/library.db` — SQLite deduplication database
 - `workspace/traces/run-<timestamp>.jsonl` — append-only step-by-step audit trail for every run (including skipped inputs, masked canary evidence, kill-switch stops, and guardrail aborts)

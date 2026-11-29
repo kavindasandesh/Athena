@@ -111,6 +111,8 @@ class Actor:
         warnings: list[str],
         status_note: str | None = None,
         skipped_inputs: list[SkippedInput] | None = None,
+        corrupt_records: list[str] | None = None,
+        guardrail_events: list[str] | None = None,
     ) -> Path:
         """Write the Friday reading brief to workspace/briefs/YYYY-MM-DD.md.
 
@@ -194,6 +196,35 @@ class Actor:
             for w in warnings:
                 lines.append(f"- {w}")
             lines.append("")
+
+        lines.append("## What I could not do")
+        lines.append("")
+        could_not_do: list[str] = []
+        for sk in skipped_inputs or []:
+            could_not_do.append(f"**Skipped input:** `{sk.source_file}` — {sk.reason}")
+        for p in new_papers:
+            for c in p.claims:
+                if not c.verified:
+                    could_not_do.append(
+                        f"**Unverified claim** (`{p.paper_id}`): {c.claim} "
+                        "(verbatim quote not found in sanitized source)"
+                    )
+        for cr in corrupt_records or []:
+            could_not_do.append(f"**Corrupt record:** {cr}")
+        for gr in guardrail_events or []:
+            could_not_do.append(f"**Guardrail fired:** {gr}")
+        for conflict in conflicts:
+            opts = ", ".join(f"`{c.date_iso}` ({c.source})" for c in conflict.candidates)
+            could_not_do.append(
+                f"**Conflict needing confirmation:** `{conflict.item_name}` ({opts})"
+            )
+
+        if could_not_do:
+            for entry in could_not_do:
+                lines.append(f"- {entry}")
+        else:
+            lines.append("None in this run")
+        lines.append("")
 
         for p in new_papers:
             claims_blob = "\n".join(f"{c.claim}\n{c.quote}" for c in p.claims)

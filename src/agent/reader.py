@@ -77,6 +77,7 @@ class Reader:
             rss_urls=config.rss_feeds,
             allow_llm_hosts=(config.llm_provider != "mock" and not config.mock_mode),
         )
+        self.corrupt_records: list[str] = []
 
     def fetch_arxiv(self) -> list[PaperRecord]:
         """Fetch and parse arXiv entries from fixtures (mock) or export.arxiv.org."""
@@ -104,14 +105,23 @@ class Reader:
         return self._parse_arxiv_xml(xml_text)
 
     def _parse_arxiv_xml(self, xml_text: str) -> list[PaperRecord]:
-        root = ET.fromstring(xml_text)
+        try:
+            root = ET.fromstring(xml_text)
+        except ET.ParseError as exc:
+            self.corrupt_records.append(f"arXiv XML parse error: {exc}")
+            return []
         records: list[PaperRecord] = []
-        for entry in root.findall("atom:entry", ATOM_NS):
+        for idx, entry in enumerate(root.findall("atom:entry", ATOM_NS), start=1):
             raw_id = (entry.findtext("atom:id", default="", namespaces=ATOM_NS) or "").strip()
             paper_id = _normalize_arxiv_id(raw_id)
             title = sanitize_text(
                 entry.findtext("atom:title", default="", namespaces=ATOM_NS) or ""
             )
+            if not paper_id or not title:
+                self.corrupt_records.append(
+                    f"arXiv entry #{idx} missing required id or title (skipped)"
+                )
+                continue
             abstract = sanitize_text(
                 entry.findtext("atom:summary", default="", namespaces=ATOM_NS) or ""
             )
@@ -160,15 +170,24 @@ class Reader:
         records: list[PaperRecord] = []
         for feed_text in raw_feeds:
             parsed = feedparser.parse(feed_text)
-            for entry in parsed.entries:
+            if getattr(parsed, "bozo", False) and not parsed.entries:
+                exc = getattr(parsed, "bozo_exception", "malformed RSS XML")
+                self.corrupt_records.append(f"RSS feed parse error: {exc}")
+                continue
+            for idx, entry in enumerate(parsed.entries, start=1):
                 link = str(entry.get("link", "")).strip()
                 raw_id = str(entry.get("id", "")).strip() or link
+                title = sanitize_text(str(entry.get("title", "")))
+                if not raw_id or not title:
+                    self.corrupt_records.append(
+                        f"RSS entry #{idx} missing required id/link or title (skipped)"
+                    )
+                    continue
                 if "arxiv.org" in raw_id or "arxiv.org" in link:
                     paper_id = _normalize_arxiv_id(raw_id or link)
                 else:
                     paper_id = "rss-" + hashlib.sha256(raw_id.encode("utf-8")).hexdigest()[:12]
 
-                title = sanitize_text(str(entry.get("title", "")))
                 abstract = sanitize_text(
                     str(entry.get("summary", entry.get("description", "")))
                 )
