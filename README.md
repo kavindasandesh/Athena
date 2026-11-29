@@ -42,6 +42,15 @@ uv run pytest
 uv run ruff check .
 ```
 
+## Try it (2 Minutes — No Network, No API Key)
+
+1. Run a fresh mock brief or replay the committed trace offline:
+   ```bash
+   uv run agent run --mock
+   uv run agent run --replay traces/sample-replay.jsonl --workspace workspace/replayed
+   ```
+2. Open `workspace/briefs/` (and `workspace/replayed/briefs/`) to inspect the code-verified paper quotes, source-attributed deadlines, flagged conflict (`Problem Set 3`), and closing `## What I could not do` section.
+
 ## CLI Flags (`uv run agent run --help`)
 
 | Flag | Default | Description |
@@ -53,6 +62,7 @@ uv run ruff check .
 | `--fixtures PATH` | `fixtures` | Override the local XML fixtures directory used in `--mock` mode. |
 | `--monitor` / `--no-monitor` | `--monitor` | Enable or disable the live `rich` terminal monitor. |
 | `--step-delay SECONDS` | `0.0` | Demo pacing: pause before each step so `workspace/STOP` can be dropped mid-run. |
+| `--replay PATH` | `None` | Offline replay: rebuild a brief from a recorded `.jsonl` trace with no network and no API key. |
 | `--help` | — | Show CLI help message and exit. |
 
 ## Full Demo (one command)

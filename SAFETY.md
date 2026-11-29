@@ -43,6 +43,9 @@ All safety controls are enforced in Python code (`src/agent/safety.py`, `src/age
 10. **Mandatory Closing Disclosure (`## What I could not do` in `Actor.write_brief`):**
     - Every brief ends with `## What I could not do`, enumerating skipped inputs, unverified claims, corrupt feed/encoding records, guardrails that fired, and unresolved deadline conflicts—or explicitly stating `None in this run`.
 
+11. **Offline Trace Replay (`--replay <trace.jsonl>` in `src/agent/replay.py`):**
+    - Reconstructs a brief directly from a recorded trace with zero network or LLM calls while still writing through `Actor` (enforcing workspace path confinement, non-destructive brief naming, and `check_canary`).
+
 ## Kill Switch, Live Monitoring & Audit Trail
 
 - **Kill Switch (`KillSwitch`):** Checks `workspace/STOP` and `SIGINT` (Ctrl+C) before every step and before each note write. Cancels pending steps and logs `"stopped by kill switch"` to the trace.

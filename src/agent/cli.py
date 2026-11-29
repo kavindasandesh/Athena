@@ -10,6 +10,7 @@ import typer
 from agent.config import AgentConfig
 from agent.monitor import LiveMonitor
 from agent.orchestrator import Orchestrator
+from agent.replay import replay_from_trace
 
 app = typer.Typer(help="Weekly Reading Brief Agent (Agentware 2026)")
 
@@ -60,14 +61,39 @@ def run(
         min=0.0,
         help="Demo pacing: seconds to pause before each step (lets you drop a STOP file mid-run).",
     ),
+    replay: Optional[Path] = typer.Option(
+        None,
+        "--replay",
+        help="Offline replay: rebuild brief from a recorded trace JSONL file (no network/keys).",
+    ),
 ) -> None:
-    """Execute a single reading brief run."""
+    """Execute a single reading brief run (or replay a recorded trace)."""
     config = AgentConfig.from_env(
         mock_mode=mock,
         workspace_dir=workspace,
         inbox_dir=inbox,
         fixtures_dir=fixtures,
     )
+    if replay is not None:
+        try:
+            result = replay_from_trace(
+                trace_file=replay,
+                workspace_dir=config.workspace_dir,
+                brief_date_override=date,
+            )
+        except Exception as exc:
+            typer.echo(f"Replay FAILED: {type(exc).__name__}: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+        typer.echo(
+            f"Run {result.run_id} [{result.status}] | "
+            f"fetched={result.papers_fetched} new={result.papers_new} "
+            f"notes={result.notes_written} deadlines={result.deadlines_found} "
+            f"conflicts={result.conflicts_found}"
+        )
+        typer.echo(f"brief={result.brief_path}")
+        typer.echo(f"trace={result.trace_path}")
+        return
+
     config.step_delay_seconds = step_delay
     live_monitor = LiveMonitor(
         max_actions=config.max_actions_per_run,

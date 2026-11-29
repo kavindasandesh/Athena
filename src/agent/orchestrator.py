@@ -153,6 +153,7 @@ class Orchestrator:
         status: str = "ok",
         warnings: list[str] | None = None,
         kill_switch_status: str = "ARMED (OK)",
+        payload: dict | None = None,
     ) -> None:
         trace.log(
             step=step,
@@ -162,6 +163,7 @@ class Orchestrator:
             output_summary=output_summary,
             status=status,
             warnings=warnings,
+            payload=payload,
         )
         self.monitor.update(
             step=step,
@@ -656,6 +658,21 @@ class Orchestrator:
             corrupt_records=corrupt_records,
             guardrail_events=guardrail_events,
         )
+        brief_payload = {
+            "brief_date": target_date,
+            "papers_fetched": len(fetched),
+            "skipped_count": skipped,
+            "new_papers": [
+                p.model_dump(exclude={"abstract"}) for p in filed_papers
+            ],
+            "deadlines": [d.model_dump() for d in deadlines],
+            "conflicts": [c.model_dump() for c in conflicts],
+            "warnings": list(warnings),
+            "skipped_inputs": [s.model_dump() for s in skipped_inputs],
+            "corrupt_records": list(corrupt_records),
+            "guardrail_events": list(guardrail_events),
+            "status_note": None,
+        }
         self._record_step(
             trace,
             step="write_brief",
@@ -666,6 +683,7 @@ class Orchestrator:
             actions_used=actions_used,
             downloads_used=downloads_used,
             notes_used=notes_used,
+            payload=brief_payload,
         )
 
         return RunResult(
