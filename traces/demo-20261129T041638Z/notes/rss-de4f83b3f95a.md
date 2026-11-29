@@ -2,7 +2,7 @@
 
 - **ID:** `rss-de4f83b3f95a`
 - **Authors:** Unknown
-- **Date:** Thu, 26 No
+- **Date:** 2026-11-26 12:00 UTC
 - **Source:** rss
 - **Link:** https://example.org/posts/auditable-agent-traces
 - **Tags:** `agent`
