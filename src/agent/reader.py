@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import xml.etree.ElementTree as ET
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 
 import feedparser
@@ -48,6 +50,22 @@ def _matches_keywords(title: str, abstract: str, keywords: list[str]) -> list[st
         return ["general"]
     haystack = f"{title} {abstract}".lower()
     return [kw for kw in keywords if kw.lower() in haystack]
+
+
+def _format_rss_date(raw_date: str) -> str:
+    """Parse RFC 822 pubDate to 'YYYY-MM-DD HH:MM UTC'; on failure keep full raw string."""
+    cleaned = raw_date.strip()
+    if not cleaned:
+        return "unknown"
+    try:
+        dt = parsedate_to_datetime(cleaned)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
+        return dt.strftime("%Y-%m-%d %H:%M UTC")
+    except (TypeError, ValueError, IndexError):
+        return cleaned
 
 
 class Reader:
@@ -154,7 +172,12 @@ class Reader:
                 abstract = sanitize_text(
                     str(entry.get("summary", entry.get("description", "")))
                 )
-                published = str(entry.get("published", entry.get("updated", "unknown")))[:10]
+                raw_pub = (
+                    str(entry["published"])
+                    if "published" in entry
+                    else (str(entry["updated"]) if "updated" in entry else "")
+                )
+                published = _format_rss_date(raw_pub)
                 authors = [
                     str(a.get("name", "")).strip()
                     for a in entry.get("authors", [])

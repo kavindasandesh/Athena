@@ -56,3 +56,34 @@ def test_same_day_rerun_never_overwrites_brief(tmp_path: Path) -> None:
     assert Path(second.brief_path).name == "2026-11-27-2.md"
     assert Path(first.brief_path).read_text(encoding="utf-8") == first_text
     assert "Bounded Autonomy" in first_text
+
+
+def test_rss_rfc822_pubdate_parsed_in_full_and_fallback_untruncated(tmp_path: Path) -> None:
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    (fixtures / "rss_sample.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<rss version="2.0"><channel><title>Feed</title>\n'
+        "<item><title>Agent Study One</title><link>https://example.org/1</link>"
+        "<guid>id-1</guid><pubDate>Thu, 26 Nov 2026 14:00:00 GMT</pubDate>"
+        "<description>LLM agent abstract.</description></item>\n"
+        "<item><title>Agent Study Two</title><link>https://example.org/2</link>"
+        "<guid>id-2</guid><pubDate>Custom Unparsed Date String 2026-Winter</pubDate>"
+        "<description>Reasoning abstract.</description></item>\n"
+        "</channel></rss>\n",
+        encoding="utf-8",
+    )
+
+    workspace = tmp_path / "workspace"
+    config = AgentConfig(
+        mock_mode=True,
+        workspace_dir=workspace,
+        inbox_dir=tmp_path / "empty_inbox",
+        fixtures_dir=fixtures,
+    )
+    res = Orchestrator(config=config).run(brief_date="2026-11-27")
+    brief_text = Path(res.brief_path).read_text(encoding="utf-8")
+
+    assert "2026-11-26 14:00 UTC" in brief_text
+    assert "Thu, 26 No" not in brief_text
+    assert "Custom Unparsed Date String 2026-Winter" in brief_text
