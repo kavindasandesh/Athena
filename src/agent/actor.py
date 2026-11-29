@@ -48,7 +48,7 @@ class Actor:
     def create_trace_logger(self, run_id: str) -> TraceLogger:
         """Create an append-only TraceLogger inside workspace/traces/."""
         trace_path = self._ensure_subpath(self.traces_dir / f"run-{_safe_filename(run_id)}.jsonl")
-        return TraceLogger(trace_path)
+        return TraceLogger(trace_path, workspace_dir=self.workspace_dir)
 
     def _ensure_subpath(self, target: Path) -> Path:
         resolved = target.resolve()

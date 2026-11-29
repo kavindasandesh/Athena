@@ -11,7 +11,8 @@ class KillSwitch:
     """Checks for workspace/STOP or SIGINT before every step."""
 
     def __init__(self, workspace_dir: Path) -> None:
-        self.stop_file = workspace_dir.resolve() / "STOP"
+        self.workspace_dir = workspace_dir.resolve()
+        self.stop_file = self.workspace_dir / "STOP"
         self.sigint_received = False
         self._prev_handler = None
 
@@ -38,7 +39,8 @@ class KillSwitch:
     def is_triggered(self) -> tuple[bool, str]:
         """Return (triggered, reason) if STOP file exists or Ctrl+C was pressed."""
         if self.stop_file.exists():
-            return True, f"STOP file detected at {self.stop_file}"
+            rel_stop = self.stop_file.relative_to(self.workspace_dir).as_posix()
+            return True, f"STOP file detected at {rel_stop}"
         if self.sigint_received:
             return True, "SIGINT (Ctrl+C) received"
         return False, ""

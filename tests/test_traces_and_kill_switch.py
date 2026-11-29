@@ -148,3 +148,40 @@ def test_kill_switch_stop_file_before_run(tmp_path: Path) -> None:
     last_event = json.loads(lines[-1])
     assert last_event["step"] == "kill_switch"
     assert last_event["status"] == "stopped"
+
+
+def test_trace_never_leaks_drive_letter_or_leading_slash_paths(tmp_path: Path) -> None:
+    import re
+
+    drive_re = re.compile(r"[A-Za-z]:\\")
+    leading_slash_path_re = re.compile(r'(?:^|[\s"=,(])/[A-Za-z0-9_.\-]+')
+
+    # Check both a normal run (using absolute tmp_path dirs) and a STOP-triggered run
+    ws_normal = tmp_path / "ws_normal"
+    res_normal = Orchestrator(
+        config=AgentConfig(
+            mock_mode=True,
+            workspace_dir=ws_normal,
+            inbox_dir=Path("inbox").resolve(),
+            fixtures_dir=Path("fixtures").resolve(),
+        )
+    ).run(brief_date="2026-11-27")
+
+    ws_stop = tmp_path / "ws_stop"
+    ws_stop.mkdir(parents=True, exist_ok=True)
+    (ws_stop / "STOP").write_text("STOP\n", encoding="utf-8")
+    res_stop = Orchestrator(
+        config=AgentConfig(
+            mock_mode=True,
+            workspace_dir=ws_stop,
+            inbox_dir=Path("inbox").resolve(),
+            fixtures_dir=Path("fixtures").resolve(),
+        )
+    ).run(brief_date="2026-11-27")
+
+    for trace_file in (Path(res_normal.trace_path), Path(res_stop.trace_path)):
+        for line in trace_file.read_text(encoding="utf-8").splitlines():
+            assert not drive_re.search(line), f"Drive-letter path leaked in trace: {line}"
+            assert not leading_slash_path_re.search(line), (
+                f"Leading-slash path leaked in trace: {line}"
+            )

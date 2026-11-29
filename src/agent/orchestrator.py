@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 from agent.actor import Actor
 from agent.config import AgentConfig
@@ -48,6 +50,12 @@ class Orchestrator:
             enabled=False,
         )
 
+    def _rel_to_workspace(self, target: Path) -> str:
+        try:
+            return os.path.relpath(target.resolve(), self.actor.workspace_dir).replace("\\", "/")
+        except ValueError:
+            return f"external/{target.name}"
+
     def run(self, brief_date: str | None = None) -> RunResult:
         """Execute one scheduled reading brief run."""
         now = datetime.now(timezone.utc)
@@ -61,11 +69,13 @@ class Orchestrator:
         notes_used = 0
 
         self.kill_switch.install_signal_handler()
+        rel_inbox = self._rel_to_workspace(self.config.inbox_dir)
+        rel_fixtures = self._rel_to_workspace(self.config.fixtures_dir)
         trace.log(
             step="run_start",
             input_summary=(
                 f"mock={self.config.mock_mode}, provider={self.config.llm_provider}, "
-                f"inbox={self.config.inbox_dir}, fixtures={self.config.fixtures_dir}"
+                f"inbox={rel_inbox}, fixtures={rel_fixtures}"
             ),
             decision="begin_run",
             tool_called="orchestrator.run",
@@ -504,7 +514,7 @@ class Orchestrator:
         self._record_step(
             trace,
             step="read_inbox",
-            input_summary=f"inbox_dir={self.config.inbox_dir}",
+            input_summary=f"inbox_dir={self._rel_to_workspace(self.config.inbox_dir)}",
             decision=f"loaded {len(inbox_items)} inbox files",
             tool_called="reader.read_inbox",
             output_summary=f"files={[item.source_file for item in inbox_items]}",
