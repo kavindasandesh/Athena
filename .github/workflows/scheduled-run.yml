@@ -1,0 +1,86 @@
+name: Scheduled unattended run
+
+on:
+  schedule:
+    - cron: "0 6 * * *" # daily at 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run-agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv with Python 3.12
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies (up to 3 attempts with backoff)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if uv sync --extra dev; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * attempt * 5))
+            fi
+          done
+          echo "ERROR: uv sync failed after 3 attempts"
+          echo "STATUS: failed - dependency install failed after 3 attempts" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+      - name: Run agent in mock mode (up to 3 attempts with backoff)
+        shell: bash
+        run: |
+          set +e
+          status="failed"
+          reason="agent did not run"
+          for attempt in 1 2 3; do
+            uv run agent run --mock --no-monitor > run.log 2>&1
+            code=$?
+            cat run.log
+            if [ "$code" -eq 0 ]; then
+              run_line=$(grep -m1 '^Run ' run.log)
+              if echo "$run_line" | grep -q '\[completed\]'; then
+                if [ "$attempt" -eq 1 ]; then
+                  status="ok"
+                  reason="completed on first attempt"
+                else
+                  status="degraded"
+                  reason="completed after $attempt attempts"
+                fi
+              else
+                status="degraded"
+                reason="run ended early: $run_line"
+              fi
+              break
+            fi
+            reason="exit code $code on attempt $attempt"
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * attempt * 5))
+            fi
+          done
+          echo "STATUS: $status - $reason"
+          echo "STATUS: $status - $reason" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" = "failed" ]; then
+            echo "ERROR: agent run failed after 3 attempts ($reason)"
+            exit 1
+          fi
+
+      - name: Upload traces and briefs (not committed to the repo)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reading-brief-${{ github.run_id }}
+          path: |
+            workspace/traces/
+            workspace/briefs/
+          if-no-files-found: warn
+          retention-days: 14
