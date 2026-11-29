@@ -5,6 +5,14 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 
+class SummaryClaim(BaseModel):
+    """A single claim in a paper summary paired with its quote and verification status."""
+
+    claim: str
+    quote: str
+    verified: bool = False
+
+
 class PaperRecord(BaseModel):
     """Structured representation of a fetched academic paper or RSS article."""
 
@@ -17,6 +25,7 @@ class PaperRecord(BaseModel):
     source: str = Field(description="Origin feed, e.g. 'arxiv' or 'rss'")
     tags: list[str] = Field(default_factory=list)
     summary: str = Field(default="")
+    claims: list[SummaryClaim] = Field(default_factory=list)
 
 
 class InboxItem(BaseModel):

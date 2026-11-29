@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from agent.actor import Actor
+from agent.claims import parse_summary_claims, verify_claims
 from agent.config import AgentConfig
 from agent.deadlines import detect_deadline_conflicts, extract_deadlines
 from agent.kill_switch import KillSwitch
@@ -397,6 +398,25 @@ class Orchestrator:
             p.title = scan_t.cleaned
             p.abstract = scan_a.cleaned
             p.summary = self.llm.summarize(p.abstract)
+            p.claims = verify_claims(parse_summary_claims(p.summary), p.abstract)
+            unverified_n = sum(1 for c in p.claims if not c.verified)
+            if unverified_n:
+                u_msg = f"Paper {p.paper_id} has {unverified_n} unverified summary claim(s)"
+                warnings.append(u_msg)
+            trace.log(
+                step="verify_quotes",
+                input_summary=f"paper_id={p.paper_id}, claims={len(p.claims)}",
+                decision=(
+                    f"verified={len(p.claims) - unverified_n}, unverified={unverified_n}"
+                ),
+                tool_called="claims.verify_claims",
+                output_summary=(
+                    f"all {len(p.claims)} quotes verified"
+                    if unverified_n == 0
+                    else f"{unverified_n} unverified claim(s)"
+                ),
+                status="warning" if unverified_n else "ok",
+            )
             note_path = self.actor.write_note(p)
             filed_papers.append(p)
             notes_used += 1

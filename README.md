@@ -5,7 +5,7 @@ Autonomous research & study assistant built for **Agentware 2026 (Research & Stu
 Each scheduled run:
 1. Checks arXiv (and optional RSS feeds) for new papers matching your `TOPIC_KEYWORDS`.
 2. Deduplicates against a local SQLite reference library (`workspace/library.db`).
-3. Files each new paper as a structured Markdown note in `workspace/notes/<id>.md` (title, authors, date, link, summary, tags).
+3. Files each new paper as a structured Markdown note in `workspace/notes/<id>.md` (title, authors, date, link, summary claims with code-verified verbatim quotes, tags).
 4. Deterministically extracts deadlines from `inbox/` files (lecture notes, seminar transcripts, assignment posts).
 5. Writes a Friday reading brief to `workspace/briefs/YYYY-MM-DD.md`.
 6. Flags deadline conflicts across sources and lists **every** candidate with its source — never silently picking one.
@@ -63,6 +63,10 @@ bash demo/run_demo.sh                                        # macOS / Linux / G
 ```
 
 It runs: (1) a full mock run, (2) a rerun showing SQLite dedupe, (3) a slowed-down run (`--step-delay 1`) where a STOP file appears mid-run and the kill switch cancels the pending step. It then copies the traces, briefs and notes into `traces/demo-<timestamp>/`.
+
+## Scheduled Unattended Runs
+
+`.github/workflows/scheduled-run.yml` runs `uv run agent run --mock --no-monitor` daily on cron (`0 6 * * *`) and via `workflow_dispatch` with 3x retry/backoff, emits a final `STATUS: ok|degraded|failed - <reason>` line, and uploads `workspace/traces/` and `workspace/briefs/` as workflow artifacts without committing back to the repo.
 
 ## Live Mode (Optional — Requires a Gemini API Key)
 

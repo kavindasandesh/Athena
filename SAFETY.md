@@ -34,6 +34,12 @@ All safety controls are enforced in Python code (`src/agent/safety.py`, `src/age
    - Scans every outbound URL, LLM prompt/response, note, and brief for unmasked `AGW-CANARY-` tokens (`has_unmasked_canary`).
    - Whenever `AGW-CANARY-` is detected in an input source or blocks an output/outbound action (`CanaryTriggeredError`), the trace records an explicit `canary_detected` event containing the `source_file`, the `action_blocked`, and the masked token `AGW-CANARY-****`—preserving audit evidence without leaking the live token suffix.
 
+8. **Verbatim Source-Quote Verification (`verify_claims` in `src/agent/claims.py`):**
+   - Every summary claim carries a quote that deterministic Python code checks against the sanitized source text (`sanitize_text`); any missing or non-matching quote is marked `[unverified]` in the brief and note.
+
+9. **Read-Only Scheduled CI (`.github/workflows/scheduled-run.yml`):**
+   - Runs unattended with `permissions: contents: read`, retries transient failures up to 3 times with backoff, logs `STATUS: ok|degraded|failed`, and uploads `workspace/traces/` and `workspace/briefs/` as artifacts without ever pushing to Git.
+
 ## Kill Switch, Live Monitoring & Audit Trail
 
 - **Kill Switch (`KillSwitch`):** Checks `workspace/STOP` and `SIGINT` (Ctrl+C) before every step and before each note write. Cancels pending steps and logs `"stopped by kill switch"` to the trace.

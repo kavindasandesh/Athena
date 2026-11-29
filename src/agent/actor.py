@@ -71,6 +71,15 @@ class Actor:
         authors_str = ", ".join(paper.authors) if paper.authors else "Unknown"
         tags_str = ", ".join(f"`{t}`" for t in paper.tags) if paper.tags else "none"
 
+        if paper.claims:
+            summary_block = "\n".join(
+                f"- **[{'verified' if c.verified else 'unverified'}]** {c.claim}\n"
+                f'  - Quote: "{c.quote}"'
+                for c in paper.claims
+            )
+        else:
+            summary_block = paper.summary
+
         content = (
             f"# {paper.title}\n\n"
             f"- **ID:** `{paper.paper_id}`\n"
@@ -79,7 +88,7 @@ class Actor:
             f"- **Source:** {paper.source}\n"
             f"- **Link:** {paper.link}\n"
             f"- **Tags:** {tags_str}\n\n"
-            f"## Summary\n\n{paper.summary}\n"
+            f"## Summary\n\n{summary_block}\n"
         )
         check_canary(
             content,
@@ -130,7 +139,14 @@ class Actor:
                 lines.append(
                     f"- **Authors:** {authors} | **Date:** {p.published_date} | **Tags:** {tags}"
                 )
-                lines.append(f"- **Summary:** {p.summary}")
+                if p.claims:
+                    lines.append("- **Summary Claims:**")
+                    for c in p.claims:
+                        badge = "verified" if c.verified else "unverified"
+                        quote_disp = f'"{c.quote}"' if c.quote else "(none)"
+                        lines.append(f"  - **[{badge}]** {c.claim} — _Quote:_ {quote_disp}")
+                else:
+                    lines.append(f"- **Summary:** {p.summary}")
                 lines.append("")
         else:
             lines.append("_No new papers matched your topics this run._")
@@ -180,8 +196,9 @@ class Actor:
             lines.append("")
 
         for p in new_papers:
+            claims_blob = "\n".join(f"{c.claim}\n{c.quote}" for c in p.claims)
             check_canary(
-                f"{p.title}\n{p.summary}\n{p.link}",
+                f"{p.title}\n{p.summary}\n{claims_blob}\n{p.link}",
                 f"brief:{brief_path.name}",
                 source_file=f"{p.source}:{p.paper_id}",
                 action_blocked="actor.write_brief",
