@@ -64,7 +64,7 @@ class TraceLogger:
     ) -> TraceEvent:
         """Append one structured event line to the JSONL trace.
 
-        Canary tokens are masked ([canary-token:XXXX]) so the trace can record what was
+        Canary tokens are masked (AGW-CANARY-****) so the trace can record what was
         flagged without itself becoming a leak.
         """
         event = TraceEvent(
