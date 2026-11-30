@@ -1,5 +1,6 @@
 <h1 align="center">ATHENA</h1>
-# Autonomous Research & Study Assistant
+
+## Autonomous Research & Study Assistant
 
 Each scheduled run:
 1. Checks arXiv (and optional RSS feeds) for new papers matching your `TOPIC_KEYWORDS`.
