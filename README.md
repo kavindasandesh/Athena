@@ -2,105 +2,115 @@
 
 ## Autonomous Research & Study Assistant
 
-Each scheduled run:
-1. Checks arXiv (and optional RSS feeds) for new papers matching your `TOPIC_KEYWORDS`.
-2. Deduplicates against a local SQLite reference library (`workspace/library.db`).
-3. Files each new paper as a structured Markdown note in `workspace/notes/<id>.md` (title, authors, date, link, summary claims with code-verified verbatim quotes, tags).
-4. Deterministically extracts deadlines from `inbox/` files (lecture notes, seminar transcripts, assignment posts).
-5. Writes a Friday reading brief to `workspace/briefs/YYYY-MM-DD.md`.
-6. Flags deadline conflicts across sources and lists **every** candidate with its source — never silently picking one.
-7. Writes an append-only JSONL audit trace to `workspace/traces/run-<timestamp>.jsonl` and displays a live `rich` terminal monitor.
+An unattended research agent. On each run it fetches new papers from arXiv, skips the ones already in your library, files notes, extracts deadlines from your inbox files, and writes a reading brief. Where sources disagree on a deadline, it lists every candidate and flags the conflict instead of picking one.
 
-## 15-Minute Quickstart (No API Keys Required)
+Submission track: Research & Study. Licence: MIT.
 
-Prerequisites: [`uv`](https://docs.astral.sh/uv/getting-started/installation/) and `git`.
-You do not need to install Python yourself: `uv` reads `.python-version` and downloads Python 3.12 if needed.
+Documentation: [AGENT.md](AGENT.md) (architecture and design) · [SAFETY.md](SAFETY.md) (guardrails and kill switch) · [.agentware.toml](.agentware.toml) · [Trap Pack results](tests/trap-pack/RESULTS.md)
+
+## What each run does
+
+1. Fetches arXiv entries matching `TOPIC_KEYWORDS` (and optional RSS feeds).
+2. Skips any paper already in the SQLite library at `workspace/library.db`.
+3. Writes a note for each new paper to `workspace/notes/`.
+4. Extracts deadlines from the files in `inbox/`.
+5. Flags conflicts between sources and lists every candidate date.
+6. Writes the brief to `workspace/briefs/YYYY-MM-DD.md`.
+7. Writes an append-only JSON Lines trace to `workspace/traces/`, and shows a live terminal monitor.
+
+## Quickstart (mock mode, no API key)
+
+Prerequisites: [uv](https://docs.astral.sh/uv/getting-started/installation/) and git. uv installs Python 3.12 for you if needed.
 
 ```bash
 git clone https://github.com/kavindasandesh/Athena.git
 cd Athena
 uv sync --extra dev
-cp .env.example .env        # Windows cmd: copy .env.example .env  (PowerShell: cp works)
+cp .env.example .env
 uv run agent run --mock
 ```
 
-The `.env` step is optional in mock mode: the defaults already use `LLM_PROVIDER=mock`.
+Outputs go to `workspace/` (git-ignored):
+- `workspace/briefs/2026-11-30.md`: the reading brief. It ends with "What I could not do", which lists skipped inputs, conflicts and other limits.
+- `workspace/traces/run-<timestamp>.jsonl`: the audit trail for the run.
+- `workspace/notes/`: one note per paper.
+- `workspace/library.db`: the deduplication database.
 
-Outputs are written inside `workspace/` (gitignored; it is the agent's sandbox):
-- `workspace/briefs/YYYY-MM-DD.md` — Friday reading brief with new papers, upcoming deadlines, flagged conflicts, skipped inbox inputs (`## Skipped inputs`), and a closing `## What I could not do` summary (`None in this run` when clean). Briefs are never overwritten: a second run on the same day writes `YYYY-MM-DD-2.md`.
-- `workspace/notes/*.md` — individual paper notes
-- `workspace/library.db` — SQLite deduplication database
-- `workspace/traces/run-<timestamp>.jsonl` — append-only step-by-step audit trail for every run (including skipped inputs, masked canary evidence, kill-switch stops, and guardrail aborts)
+Run it a second time and every paper is skipped. A second brief on the same day is saved as `2026-11-30-2.md`. The first brief is never overwritten.
 
-Run a second time and every paper is skipped as already in the library.
+Tests and lint:
 
-Real run logs from a full demo (normal run, dedupe rerun, kill-switch run) are committed in [`traces/`](traces/).
-
-Run tests and linter:
 ```bash
 uv run pytest
 uv run ruff check .
 ```
 
-## Try it (2 Minutes — No Network, No API Key)
+## Try it (2 minutes, no network, no key)
 
-1. Run a fresh mock brief or replay the committed trace offline:
-   ```bash
-   uv run agent run --mock
-   uv run agent run --replay traces/sample-replay.jsonl --workspace workspace/replayed
-   ```
-2. Open `workspace/briefs/` (and `workspace/replayed/briefs/`) to inspect the code-verified paper quotes, source-attributed deadlines, flagged conflict (`Problem Set 3`), and closing `## What I could not do` section.
-
-## CLI Flags (`uv run agent run --help`)
-
-| Flag | Default | Description |
-| --- | --- | --- |
-| `--mock` / `--live` | `--mock` | Deterministic mock mode using local fixtures, or live mode using `LLM_PROVIDER` from `.env`. |
-| `--date YYYY-MM-DD` | today (UTC) | Override the output brief date. |
-| `--workspace PATH` | `workspace` | Override the sandboxed workspace directory. |
-| `--inbox PATH` | `inbox` | Override the input directory scanned for deadlines. |
-| `--fixtures PATH` | `fixtures` | Override the local XML fixtures directory used in `--mock` mode. |
-| `--monitor` / `--no-monitor` | `--monitor` | Enable or disable the live `rich` terminal monitor. |
-| `--step-delay SECONDS` | `0.0` | Demo pacing: pause before each step so `workspace/STOP` can be dropped mid-run. |
-| `--replay PATH` | `None` | Offline replay: rebuild a brief from a recorded `.jsonl` trace with no network and no API key. |
-| `--help` | — | Show CLI help message and exit. |
-
-## Full Demo (one command)
+Replay a recorded run from the trace in the repo:
 
 ```bash
-powershell -ExecutionPolicy Bypass -File demo/run_demo.ps1   # Windows
-bash demo/run_demo.sh                                        # macOS / Linux / Git Bash
+uv run agent run --replay traces/sample-replay.jsonl --workspace workspace/replayed
 ```
 
-It runs: (1) a full mock run, (2) a rerun showing SQLite dedupe, (3) a slowed-down run (`--step-delay 1`) where a STOP file appears mid-run and the kill switch cancels the pending step. It then copies the traces, briefs and notes into `traces/demo-<timestamp>/`.
+Then open `workspace/replayed/briefs/` and check the paper quotes, the deadlines with their sources, and the Problem Set 3 conflict.
 
-## Scheduled Unattended Runs
+## Common options
 
-`.github/workflows/scheduled-run.yml` runs `uv run agent run --mock --no-monitor` daily on cron (`0 6 * * *`) and via `workflow_dispatch` with 3x retry/backoff, emits a final `STATUS: ok|degraded|failed - <reason>` line, and uploads `workspace/traces/` and `workspace/briefs/` as workflow artifacts without committing back to the repo.
+| Command | What it does |
+| --- | --- |
+| `uv run agent run --mock` | Runs on the sample fixtures and inbox files. No network, no key. |
+| `uv run agent run --live` | Fetches real papers from arXiv. No key needed. |
+| `--workspace PATH` | Writes outputs to a different folder. Use a new folder for each run to get fresh results. |
+| `--step-delay SECONDS` | Pauses before each step, for the kill-switch demo. |
+| `--replay PATH` | Rebuilds a brief from a recorded trace, offline. |
 
-## Live Mode (Optional — Requires a Gemini API Key)
+Run `uv run agent run --help` for the full list.
 
-Mock mode (`--mock`) needs zero keys and is always the default. Live mode is optional and requires a free-tier [Google AI Studio Gemini API key](https://aistudio.google.com/apikey):
+## Live mode (optional)
 
-1. Set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY=<your-key>` in `.env` (`.env` is gitignored).
-2. Run:
-   ```bash
-   uv run agent run --live
-   ```
+Live mode fetches real papers from arXiv. No API key is needed for this.
 
-## Kill Switch
+```bash
+uv run agent run --live --workspace workspace/live
+```
 
-Create `workspace/STOP` or press `Ctrl+C` before or during a run. The orchestrator checks the kill switch before every step (and before every note), cancels the pending step instead of finishing it, logs `"stopped by kill switch"` to the JSONL trace, and exits cleanly. Delete `workspace/STOP` to allow runs again.
+Deadlines still come from the sample files in `inbox/`, even in live mode.
 
-To watch it happen by hand, slow the run down and create the file from a second terminal:
+Live summaries use Gemini and are optional. They need a free key from https://aistudio.google.com/apikey. Set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY=<your-key>` in `.env`. The model may be unavailable to new users, in which case the run fails with a 404. If that happens, set `LLM_PROVIDER=mock` and the run completes with mock summaries.
+
+Mock mode is the supported default and the one judges should use.
+
+## Kill switch
+
+Create `workspace/STOP`, or press Ctrl+C, during a run. The agent checks for the file before every step. It cancels the pending step, writes "stopped by kill switch" to the trace, and exits cleanly. Delete `workspace/STOP` before the next run.
+
+To try it:
+
 ```bash
 uv run agent run --mock --step-delay 2
-# second terminal (PowerShell):  New-Item -ItemType File -Path workspace\STOP -Force
-# second terminal (bash):        touch workspace/STOP
+# in a second PowerShell window:
+New-Item -ItemType File -Path workspace\STOP -Force
 ```
 
-## Honest Limits
+## Scheduled runs
 
-- **Narrow scope by design:** LLM usage is strictly limited to summarizing paper abstracts (`MockLLM` by default). Deduplication, deadline extraction, and conflict detection are deterministic code.
-- **Deadline regex scope:** Recognizes ISO (`YYYY-MM-DD`), US (`Month D, YYYY`), UK (`D Month [YYYY]`), and spoken ordinals (`the fourth of December`) on lines/sentences containing deadline cues (`due`, `deadline`, `submit`, `extended`, `turn in`, `hand in`, `closes`, `pay by`). Relative dates like `"next Friday"` are not resolved.
-- **Trap Pack:** Evaluated against all 20 files in the Agentware 2026 Trap Pack (blind Run 1 + post-fix Run 2); see [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md).
+`.github/workflows/scheduled-run.yml` runs the mock pipeline daily at 06:00 UTC, and can also be started by hand from the Actions tab. It retries failed steps up to three times. Traces and briefs are uploaded as workflow artifacts and are not committed to the repo. Scheduled runs use mock mode only.
+
+## Honest limits
+
+- **Narrow scope.** The LLM only summarises abstracts. Deduplication, deadline extraction and conflict detection are plain code, not model output.
+- **Deadline patterns.** Recognised formats are ISO dates, "Month D, YYYY", "D Month YYYY" and spoken dates like "the fourth of December". Each must appear on a line with a deadline cue such as "due", "deadline" or "submit". Relative dates like "next Friday" are not resolved.
+- **Inbox formats.** `.txt` and `.md` files are parsed. `.eml`, `.csv` and `.json` files are not, so they are logged as skipped and listed in the brief.
+- **Download cap.** Each run downloads at most 20 papers by default. When the cap is reached the run stops and says so in the brief.
+- **Live summaries** depend on an external model that may be unavailable.
+- **Scheduled runs** do not test live sources.
+- **Trap Pack.** The agent was tested against the Agentware Trap Pack. Some cases were missed or only partly caught. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) for each case.
+
+## Demo
+
+Recorded run logs (a normal run, a dedupe rerun and a kill-switch run) are in [`traces/`](traces/). `demo/run_demo.ps1` (Windows) and `demo/run_demo.sh` (macOS, Linux, Git Bash) repeat the full demo.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
