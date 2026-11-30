@@ -38,6 +38,6 @@ def test_live_monitor_tracks_steps_limits_and_renders(tmp_path: Path) -> None:
 
     console.print(monitor.render())
     rendered = buf.getvalue()
-    assert "Weekly Reading Brief Agent" in rendered
+    assert "ATHENA - Live Monitor" in rendered
     assert "write_brief" in rendered
     assert "ARMED (OK)" in rendered

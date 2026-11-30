@@ -95,4 +95,4 @@ class LiveMonitor:
         decisions_text = "\n".join(self.decisions) if self.decisions else "(none yet)"
         table.add_row("Recent Decisions", decisions_text)
 
-        return Panel(table, title="Weekly Reading Brief Agent — Live Monitor", border_style="blue")
+        return Panel(table, title="ATHENA - Live Monitor", border_style="blue")
